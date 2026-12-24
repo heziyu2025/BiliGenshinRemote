@@ -35,7 +35,7 @@ async function run(browser, test) {
     await ctx.close();
   }
 }
-async function mock(page) {
+async function mock(page, current = sample.list[0]) {
   await page.evaluate((book) => {
     let first = book.pages[0];
     window.fake = {
@@ -61,7 +61,7 @@ async function mock(page) {
       paused: { value: true, writable: true },
       play: { value: () => Promise.resolve() },
     });
-  }, sample.list[0]);
+  }, current);
   const ev = (s) => page.evaluate(s);
   const loc = (s) => page.locator('#yy-guide-tools').locator(s);
   const click = (s) => loc(s).first().click();
@@ -300,6 +300,48 @@ async function cues(page, errors) {
   assert.deepEqual(errors, []);
   console.log('PASS scheduled stop between polls, cleanup, no page errors');
 }
+async function recentui(page) {
+  const examples = JSON.parse(fromFile('recent.json'));
+  const { ev, loc, click, shot, poll, push } = await mock(page, examples[0]);
+  const list = [...examples, ...sample.list.filter(b => b.seriesKey || b.completed)];
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await page.evaluate(() => {
+    const cues = [{ startTime: 201, endTime: 207, text: '过一下对话' }];
+    Object.defineProperty(document.querySelector('video'), 'textTracks', { value: [{ language: 'zh-CN', cues }] });
+  });
+  assert.equal(await ev(script), 'ready');
+  await poll();
+  await push({ reset: true, list, order: list.map(b => b.bv) });
+  await poll();
+  await click('#live');
+  await loc('#query').blur();
+  const headers = () => loc('.card .headline').evaluateAll(rows =>
+    rows.map(row => [...row.children].filter(el => el.offsetWidth).map(el => el.textContent)));
+  const expected = [['星穹铁道', '4.7', '宝箱全收集'], ['原神', '7.2', '一条龙全收集'], ['原神', '7.2', '开图主线']];
+  assert.deepEqual(await headers(), expected);
+  assert.equal(await loc('.card .routeTitle').first().textContent(), '星舟港(1)');
+  assert.equal(await loc('.card .routeTitle').nth(1).textContent(), '冬境 · 风雪城市区(2)');
+  await page.evaluate(() => window.__yyGuideRemote2.update(null, true, '', {
+    kind: 'active', text: '星铁 20%', detail: '星铁 100% → 20%  ·  B 站音量不变',
+    button: '恢复', visible: true, game: '星铁',
+  }));
+  await poll();
+  await shot('recentDark');
+  await ev("document.documentElement.className='light'");
+  await poll();
+  await shot('recentLight');
+  await page.setViewportSize({ width: 360, height: 720 });
+  await poll();
+  await shot('recentNarrow');
+  assert.deepEqual(await headers(), expected);
+  assert(await loc('.headline, .headline span').evaluateAll(nodes =>
+    nodes.every(n => n.scrollWidth <= n.clientWidth + 1)), 'game, version and type fit the narrow panel');
+  await loc('#query').fill('银翼峰');
+  assert.equal(await loc('.card').count(), 1);
+  await click('.summary');
+  assert.deepEqual((await poll()).action, { op: 'resume', id: examples[1].bv + '_' + examples[1].latest });
+  console.log('PASS compact recent guides, full area search and exact resume target');
+}
 async function archiveui(page, errors) {
   const { ev, loc, click, shot, poll, push } = await mock(page);
   // Synthetic subtitles let the preview and the archive tests run with all network requests blocked.
@@ -316,12 +358,15 @@ async function archiveui(page, errors) {
   await push(sample);
   await poll();
   await click('#live');
-  const titles = () => loc('.card .heading').allTextContents();
+  const titles = () => loc('.card .headline').evaluateAll(rows =>
+    rows.map(row => [...row.children].map(el => el.textContent).filter(Boolean).join(' ')));
   const up = sample.list.find((b) => b.chapter === 1),
     down = sample.list.find((b) => b.chapter === 2);
   const route = sample.list.find((b) => b.pages.length === 23),
     done = sample.list.find((b) => b.completed);
-  const active = [up.seriesTitle, route.name];
+  const seriesHeading = '原神 7.2 开图主线', routeHeading = '原神 7.2 一条龙全收集',
+    doneHeading = '原神 7.0 一条龙全收集';
+  const active = [seriesHeading, routeHeading];
   const change = async (list, message = '', token = '') =>
     page.evaluate(
       ({ list, order, message, token }) =>
@@ -360,7 +405,7 @@ async function archiveui(page, errors) {
   await click('#completed');
   assert.equal(await loc('#head strong').textContent(), '已完成');
   assert.equal(await loc('#query').inputValue(), '');
-  assert.deepEqual(await titles(), [done.name]);
+  assert.deepEqual(await titles(), [doneHeading]);
   await shot('archiveList');
   await click('.manage');
   assert.equal(await loc('button[data-group="已完成"]').count(), 0);
@@ -383,10 +428,10 @@ async function archiveui(page, errors) {
   assert.deepEqual(await titles(), [up.episodeTitle, down.episodeTitle]);
   await command('#finishGroup', 'complete', up.seriesKey);
   await set([up, down], true, 'token2');
-  assert.deepEqual(await titles(), [route.name]);
+  assert.deepEqual(await titles(), [routeHeading]);
   assert.equal(await loc('#completed b').textContent(), '3');
   await click('#completed');
-  assert.deepEqual(await titles(), [up.seriesTitle, done.name]);
+  assert.deepEqual(await titles(), [seriesHeading, doneHeading]);
   await click('.series .go');
   assert.deepEqual(await titles(), [up.episodeTitle, down.episodeTitle]);
   assert.equal(await loc('#finishGroup').textContent(), '整栏恢复');
@@ -402,7 +447,7 @@ async function archiveui(page, errors) {
   assert.equal(await loc('.routeBox').count(), 23);
   await command('#finishGroup', 'complete', route.bv);
   await set([route], true, 'token4');
-  assert.deepEqual(await titles(), [up.seriesTitle]);
+  assert.deepEqual(await titles(), [seriesHeading]);
   await command('.series .finish', 'complete', up.seriesKey);
   await set([up], true, 'token5');
   assert.equal(await loc('.card').count(), 0);
@@ -603,6 +648,7 @@ async function main() {
     }
   }
   try {
+    await run(browser, recentui);
     await run(browser, cues);
     await run(browser, archiveui);
     await run(browser, cuemedia);

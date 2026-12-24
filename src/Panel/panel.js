@@ -608,14 +608,13 @@
     b.className = 'card';
     b.dataset.id = id;
     b.innerHTML =
-      '<button class="headline"><span class="trim heading"></span><span class="game"></span></button><div class="actions"></div><div class="details"></div>' +
+      '<button class="headline"><span class="game trim"></span><span class="version"></span><span class="trim heading"></span></button><div class="actions"></div><div class="details"></div>' +
       '<button class="summary"><div class="line"><span class="resume">' +
       icon('play') +
       '</span><div class="body"><div class="line"><span class="tag"></span><span class="routeTitle trim"></span></div><div class="meta"><span class="track"><i class="fill"></i></span><span class="duration"></span><time></time></div></div></div></button><button class="go"></button>';
     if (grouped) {
       b.classList.add('series');
       b.querySelector('.actions').append(document.createElement('span'));
-      b.querySelector('.headline').insertAdjacentHTML('afterbegin', icon('route'));
       b.querySelector('.go').innerHTML = '选集' + icon('arrow');
     } else
       b.querySelector('.actions').append(
@@ -634,11 +633,12 @@
     pick('.summary').onclick = () => jump(b, r);
     setTip(
       pick('.summary'),
-      (r.stamp ? '继续播放' : '从头播放') + ' P' + r.p + ' · ' + r.part + ' · ' + clock(r.sec),
+      (r.stamp ? '继续播放' : '从头播放') + ' P' + r.p + ' · ' + r.part + ' · ' + clock(r.sec) +
+        (r.stamp ? ' · 上次观看 ' + r.stamp : ''),
     );
     pick('.duration').textContent = r.stamp ? clock(r.sec) + ' / ' + clock(r.len) : '未看 · ' + clock(r.len);
     pick('.fill').style.width = progress(r);
-    pick('time').textContent = String(r.stamp || '').replace(new Date().getFullYear() + '-', '');
+    pick('time').textContent = series ? String(r.stamp || '').replace(new Date().getFullYear() + '-', '') : '';
   }
   function overview(hits) {
     // Input is in last-played order. Keep the first matching episode as the resume target.
@@ -662,12 +662,26 @@
     }
     return result;
   }
+  function overviewParts(b, r) {
+    const game = b.game === '其他' ? '' : b.game;
+    const type = b.seriesKey ? '开图主线' : r?.overviewType ?? (b.kind === '其他' ? '' : b.kind);
+    return [game, b.version, type || (!game ? b.name : '')];
+  }
+  function fillHeading(card, b, r) {
+    const parts = series ? ['', '', b.episodeTitle] : overviewParts(b, r);
+    const title = card.querySelector('.headline');
+    ['.game', '.version', '.heading'].forEach((selector, i) => {
+      const part = title.querySelector(selector);
+      part.hidden = !parts[i];
+      part.textContent = parts[i] || '';
+    });
+    return parts.filter(Boolean).join(' ');
+  }
   function fillSeries(card, x) {
     const { b, m, total, hits } = x,
       r = resumePage(b, m),
       pick = (s) => card.querySelector(s);
-    pick('.heading').textContent = b.seriesTitle;
-    pick('.game').textContent = b.game;
+    const label = fillHeading(card, b, r);
     pick('.actions span').textContent =
       hits === total
         ? (completedView ? '已完成 ' : '已收录 ') + total + ' 集'
@@ -679,7 +693,7 @@
     pick('.headline').onclick = pick('.go').onclick = () => openSeries(x);
     setTip(
       pick('.headline'),
-      b.seriesTitle + '，查看' + (completedView ? '已完成' : '已收录') + '的 ' + total + ' 集',
+      label + '，查看' + (completedView ? '已完成' : '已收录') + '的 ' + total + ' 集',
     );
     setTip(pick('.go'), '按章节查看、收藏和管理各集');
     fillProgress(card, b, r);
@@ -687,11 +701,10 @@
   function fillCard(card, b, matching) {
     const r = resumePage(b, matching);
     const pick = (s) => card.querySelector(s);
-    pick('.heading').textContent = series ? b.episodeTitle : b.name;
-    pick('.game').textContent = b.game;
+    const labelText = fillHeading(card, b, r);
     const title = pick('.headline');
     title.title = b.title;
-    title.setAttribute('aria-label', b.name + '，查看分 P');
+    title.setAttribute('aria-label', labelText + '，' + (b.alias || r.overviewDetail || b.name) + '，查看分 P');
     const show = () => showPage(b.bv, r.cid, matching.length !== b.pages.length);
     title.onclick = show;
     pick('.go').onclick = show;
@@ -705,14 +718,7 @@
       ? [b.bv === now?.bv ? '当前播放' : '', kinds(b).includes('世界任务') ? '世界任务' : '']
           .filter(Boolean)
           .join(' · ')
-      : r.quest ||
-        [
-          b.version && !b.name.includes(b.version) ? b.version : '',
-          !b.name.includes(b.kind) && b.kind !== '其他' ? b.kind : '',
-          b.area,
-        ]
-          .filter(Boolean)
-          .join(' · ');
+      : '';
     const tagKey = [b.folder, info].join('\n');
     if (desc.dataset.info !== tagKey) {
       desc.dataset.info = tagKey;
@@ -734,7 +740,9 @@
       }
     }
     pick('.tag').textContent = 'P' + r.p;
-    pick('.routeTitle').textContent = r.caption || r.label?.text || r.part || b.name;
+    const detailText = series ? r.caption || r.label?.text || r.part : r.overviewDetail;
+    pick('.routeTitle').textContent = detailText || (labelText === b.name ? '' : b.name);
+    pick('.routeTitle').title = [b.area, r.part, r.stamp].filter(Boolean).join(' · ');
     fillProgress(card, b, r);
     const go = pick('.go');
     const label =
@@ -1154,7 +1162,7 @@
     const small = !full && gap < (sound?.visible ? 207 : 164);
     host.classList.toggle('shortAudio', !full && gap < 280);
     host.classList.toggle('compact', small);
-    host.hidden = innerWidth < 340 || innerHeight < 260 || gap < 49;
+    host.hidden = innerWidth < 340 || innerHeight < 260 || gap < 32;
     if (host.hidden && !panel.hidden) dismiss();
     host.classList.toggle(
       'hiddenbar',
@@ -1204,13 +1212,12 @@
       el('#save').disabled = !own;
       el('#activeDone').hidden = !byId(now?.bv)?.completed;
       if (own) {
-        el('#current').textContent = byId(now.bv)?.name || now.title.split('/')[0];
+        const book = byId(now.bv);
+        const active = book?.pages.find((r) => r.cid === now.cid);
+        el('#current').textContent = book ? overviewParts(book, active).filter(Boolean).join('  ·  ') : now.title.split('/')[0];
         el('#current').title = now.title;
-      }
-      if (own) {
-        const active = byId(now.bv)?.pages.find((r) => r.cid === now.cid);
         el('#number').textContent = 'P' + now.p;
-        el('#part').textContent = active?.caption || active?.label?.text || now.part;
+        el('#part').textContent = (book?.seriesKey ? book.episodeTitle : active?.overviewDetail) || active?.caption || active?.label?.text || now.part;
         el('#part').title = now.part;
         el('#time').textContent = clock(now.sec) + ' / ' + clock(now.len);
         el('#now .fill').style.width = progress(now);

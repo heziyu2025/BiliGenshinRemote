@@ -1,7 +1,7 @@
 #requires -Version 5.1
 # Run on a checkout after build.ps1. This script never contacts the network.
 [CmdletBinding()]
-param([ValidateSet('Debug','Release')][string] $Configuration = 'Release')
+param([ValidateSet('Debug','Release')][string] $Configuration = 'Release', [switch] $ShowFileHash)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -26,7 +26,9 @@ try {
         throw 'Release output contains extra files. Build in a clean checkout.'
     }
     Write-Host "PASS desktop version $($assembly.GetName().Version) and embedded resources"
-    Write-Host "SHA256 $((Get-FileHash -LiteralPath $binary[0].FullName).Hash)"
+    if ($ShowFileHash) {
+        Write-Host "SHA256 $((Get-FileHash -LiteralPath $binary[0].FullName).Hash)"
+    }
 
     $git = Join-Path $root '.git'
     if (Test-Path -LiteralPath $git) {

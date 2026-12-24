@@ -25,7 +25,7 @@ npm ci --prefix tests --ignore-scripts --no-audit --no-fund
 .\tools\verify.ps1
 ```
 
-`-BrowserTest` 包含基础测试。测试程序和界面截图在 `artifacts\tests\Release`。文档示例图来自 `archiveHome.png`。预览图请仅使用合成数据，禁止用带个人记录的实机截图替换。
+`-BrowserTest` 包含基础测试。测试程序和界面截图在 `artifacts\tests\Release`。文档示例图来自 `recentDark.png`。预览图请仅使用合成数据，禁止用带个人记录的实机截图替换。
 
 `tools\verify.ps1` 检查构建目录、四个嵌入资源、常见隐私文件和部分凭据格式。它在 Git 工作区检查已纳入版本控制的文件，否则检查源码目录。请同时人工审查 `git diff --cached`，检查器不能识别全部敏感数据。GitHub Actions 只执行构建、隔离测试和检查，不自动发布。
 
@@ -52,4 +52,4 @@ npm ci --prefix tests --ignore-scripts --no-audit --no-fund
 
 ## 发布准备
 
-从干净检出构建，测试通过后核对程序版本和 SHA-256。发布附件建议仅包含 `artifacts\Release` 中的 EXE、`LICENSE`、`SECURITY.md` 及 `docs/usage.md`。不要打包整个开发目录，也不要提交签名证书或私钥。
+从干净检出构建，测试通过后核对程序版本和嵌入资源。需要输出 SHA-256 时可单独运行 `.\tools\verify.ps1 -ShowFileHash`。发布附件建议仅包含 `artifacts\Release` 中的 EXE、`LICENSE`、`SECURITY.md` 及 `docs/usage.md`。不要打包整个开发目录，也不要提交签名证书或私钥。

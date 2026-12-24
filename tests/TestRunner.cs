@@ -49,6 +49,20 @@ internal static class TestRunner
             }
         };
         var json = new JavaScriptSerializer();
+        var chest = Example(5, "【星穹铁道4.7新增宝箱全收集】星舟港/战利品", "星舟港(1) 共17个(2-18)");
+        chest.sec = 65;
+        chest.len = 1034;
+        var collection = Example(6, "【原神一条龙全收集】冬境7.2(成就数100)风雪城+银翼峰/宝箱", "风雪城市区(2) 共15个(52-66)");
+        collection.p = 6;
+        collection.sec = 510;
+        collection.len = 1270;
+        var examples = new[] { chest, collection }.Select(e =>
+            Book.Make(new[] { e }, new Category { parts = Enumerable.Range(1, e == chest ? 6 : 23).Select(n =>
+                new RouteInfo { p = n, cid = n == e.p ? e.cid : (50000 + n).ToString(), part = "演示路线 " + n, len = 600 }).ToArray() })).ToArray();
+        if (examples[0].OverviewTitle(chest) != "星穹铁道  4.7  宝箱全收集" || examples[0].OverviewDetail(chest) != "星舟港(1)" ||
+            examples[1].OverviewTitle(collection) != "原神  7.2  一条龙全收集" || examples[1].OverviewDetail(collection) != "冬境 · 风雪城市区(2)")
+            throw new Exception("Recent guide hierarchy or repeated map name");
+        File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "recent.json"), json.Serialize(examples.Select(b => b.Panel())));
         File.WriteAllText("qa/archive.json", json.Serialize(data));
         File.WriteAllText("qa/legacy-completed.json", json.Serialize(category));
     }

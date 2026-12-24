@@ -889,14 +889,14 @@ partial class Remote
         screenTwo.Enabled = Screen.AllScreens.Length > 1;
         var current = guide.Current;
         var currentBook = current != null ? guide.Books.FirstOrDefault(b => b.bv == current.bv) : null;
-        string head = currentBook?.name ?? (videoTitle != "" ? videoTitle : "请在 B 站客户端打开视频");
+        string head = currentBook?.OverviewTitle(currentBook.Last) ?? (videoTitle != "" ? videoTitle : "请在 B 站客户端打开视频");
         if (player.Text != head)
         {
             player.Text = head;
             tips.SetToolTip(player, current?.title ?? head);
         }
 
-        string caption = current == null ? guide.Status : (currentBook?.completed == true ? "已完成   ·   " : "") + "P" + current.p + "   " + current.Progress + "   ·   " + (currentBook?.Caption(current) ?? current.part);
+        string caption = current == null ? guide.Status : (currentBook?.completed == true ? "已完成   ·   " : "") + "P" + current.p + "   " + current.Progress + "   ·   " + (currentBook?.OverviewDetail(currentBook.Last) ?? current.part);
         if (guide.Status.Contains("失败") || guide.Status.Contains("无法"))
             caption = guide.Status;
         guideInfo.Text = caption;
@@ -1058,10 +1058,10 @@ partial class Remote
         Art.Box(g, new Rectangle(U(8), cy - U(16), U(32), U(32)), Art.Soft, U(16));
         Art.Glyph(g, "play", U(24), cy, U(19), Art.Pink);
         int textRight = right - U(sub ? 121 : item.IsSeries ? 241 : 195);
-        var heading = sub ? "P" + p.p + "  " + b.Caption(p) : item.IsSeries ? b.seriesTitle + "  ·  " + b.game : series != "" ? b.episodeTitle : b.name;
+        var heading = sub ? "P" + p.p + "  " + b.Caption(p) : series != "" ? b.episodeTitle : b.OverviewTitle(p);
         Art.Text(g, heading, rowTitle, new Rectangle(U(51), r.Top + U(7), textRight - U(51), U(23)), Art.Ink);
         var quest = b.QuestLabel(p);
-        var line = sub ? (quest != "" ? quest : p.Label.description) : String.Join(" · ", new[] { b.folder, b.area, quest, quest != "" && b.pages.Length == 1 ? b.Caption(p) : "P" + p.p + "  " + b.Caption(p) }.Where(t => !String.IsNullOrEmpty(t)));
+        var line = sub ? (quest != "" ? quest : p.Label.description) : String.Join(" · ", new[] { b.folder, "P" + p.p + "  " + b.OverviewDetail(p) }.Where(t => !String.IsNullOrEmpty(t)));
         if (item.IsSeries)
             line = (item.Hits < item.Total ? "匹配  " : p.Watched ? "续看  " : "播放  ") + b.episodeTitle + (b.pages.Length > 1 ? " · P" + p.p : "");
         else if (!sub && series != "")

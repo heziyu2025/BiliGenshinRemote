@@ -132,6 +132,42 @@ class Book
         return e.Label.text;
     }
 
+    // Presentation only. Keep the original title, part and category keys intact for search and navigation.
+    public string OverviewType(Entry e)
+    {
+        string type = TypesFor(e).FirstOrDefault(t => t != "其他") ?? kind;
+        if (type == "一条龙" && e.title.Contains("全收集")) return "一条龙全收集";
+        if (type == "宝箱" && Regex.IsMatch(e.title, @"(?:宝箱|战利品)\s*全收集")) return "宝箱全收集";
+        if (type == "神瞳" && e.title.Contains("全收集")) return "神瞳全收集";
+        return type == "其他" ? "" : type;
+    }
+
+    public string OverviewTitle(Entry e)
+    {
+        var title = String.Join("  ", new[] { game == "其他" ? "" : game, version, OverviewType(e) }
+            .Where(s => !String.IsNullOrEmpty(s)));
+        return title.Length == 0 ? name : title;
+    }
+
+    public string OverviewDetail(Entry e)
+    {
+        string part = e.part == e.title || String.IsNullOrWhiteSpace(e.part) ? questLine : Caption(e);
+        string topic = name;
+        if (String.IsNullOrEmpty(alias))
+        {
+            // The parser builds collection names like “至冬 7.2 · 一条龙全收集”.
+            if (kind == "一条龙" || kind == "宝箱" || kind == "神瞳" || kind == "全收集")
+                topic = Regex.Replace(topic, @"\s*·\s*(?:\d+\.\d+\s*)?(?:新增)?(?:一条龙|宝箱|神瞳|战利品)?全收集$", "");
+            if (!String.IsNullOrEmpty(version))
+                topic = Clean(Regex.Replace(topic, @"(?<![\d.])" + Regex.Escape(version) + @"(?![\d.])(?:版本)?", ""));
+            if (topic == game || topic == OverviewType(e)) topic = "";
+        }
+        if (String.IsNullOrWhiteSpace(part)) return topic != "" ? topic : area;
+        if (topic.Length == 0 || RouteLabel.Normalize(part).Contains(RouteLabel.Normalize(topic))) return part;
+        if (RouteLabel.Normalize(topic).Contains(RouteLabel.Normalize(part))) return topic;
+        return topic + " · " + part;
+    }
+
     public string version { get; set; }
     public bool fav { get; set; }
     public long completedAt { get; set; }
@@ -169,7 +205,14 @@ class Book
             completedAt,
             completed,
             title = Last.title,
-            pages = pages.Select(e => new { e.cid, e.p, e.part, e.sec, e.len, e.stamp, e.anchor, e.pinned, label = e.Label, types = routeKinds == null ? null : TypesFor(e), partChapter = routeKinds == null ? 0 : ChapterFor(e), quest = QuestLabel(e), caption = Quest.IsType(kind) ? Caption(e) : null }).ToArray()
+            pages = pages.Select(e => new
+            {
+                e.cid, e.p, e.part, e.sec, e.len, e.stamp, e.anchor, e.pinned, label = e.Label,
+                types = routeKinds == null ? null : TypesFor(e),
+                partChapter = routeKinds == null ? 0 : ChapterFor(e),
+                quest = QuestLabel(e), caption = Quest.IsType(kind) ? Caption(e) : null,
+                overviewType = OverviewType(e), overviewDetail = OverviewDetail(e)
+            }).ToArray()
         };
     }
 

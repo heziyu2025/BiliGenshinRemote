@@ -570,6 +570,9 @@ input::placeholder {
 :host(.compact) #bar button:not(#live) {
   display: none;
 }
+:host(.compact) #bar:after {
+  display: none;
+}
 :host(.compact) #compact {
   display: flex;
 }
@@ -866,8 +869,8 @@ section {
   gap: 7px;
   min-width: 0;
   max-width: 100%;
-  font-weight: 600;
-  font-size: 14px;
+  font-weight: 650;
+  font-size: 15px;
   text-align: left;
   justify-content: flex-start;
   min-height: 26px;
@@ -877,16 +880,27 @@ section {
   color: var(--accent);
 }
 .headline .game {
-  flex: none;
-  font-size: 11px;
-  color: var(--dim);
-  background: var(--soft);
-  padding: 1px 5px;
-  border-radius: 4px;
-  font-weight: 400;
+  max-width: 44%;
+  font-weight: 700;
 }
-.card:hover .game {
-  background: var(--surface);
+.headline .version {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 5px;
+  color: var(--accent);
+  background: var(--hot);
+  font-size: 13px;
+  line-height: 21px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.headline .heading {
+  flex: 0 0 auto;
+  max-width: 55%;
+}
+.headline .game[hidden] ~ .heading {
+  flex-shrink: 1;
+  max-width: 100%;
 }
 .actions {
   display: flex;
@@ -904,14 +918,41 @@ section {
   width: 16px;
   height: 16px;
 }
-.series .headline svg {
-  color: var(--accent);
-  width: 18px;
-  height: 18px;
+.card .summary .tag {
+  background: none;
+  padding: 0;
+  min-width: 0;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
 }
-.series .routeTitle {
-  color: var(--txt);
-  font-size: 13px;
+.card .summary .routeTitle:not(:empty) {
+  padding-left: 7px;
+  border-left: 1px solid var(--line);
+}
+.card .summary .resume {
+  width: 25px;
+  height: 25px;
+}
+.card .summary > .line {
+  gap: 9px;
+}
+.card .summary .body {
+  gap: 3px;
+}
+.card .summary .meta .track {
+  width: auto;
+  flex: 1;
+  min-width: 24px;
+  max-width: 108px;
+}
+.card .summary .meta .duration {
+  white-space: nowrap;
+}
+.card .summary time:empty {
+  display: none;
+}
+.card .summary .meta {
+  justify-content: flex-start;
 }
 .series .go {
   align-self: center;
@@ -1175,12 +1216,15 @@ button.mini svg {
   }
   .card .headline {
     font-size: 13px;
+    gap: 5px;
+  }
+  .headline .version {
+    font-size: 12px;
+    line-height: 19px;
+    padding-inline: 5px;
   }
   .meta .track {
     width: 38px;
-  }
-  .headline .game {
-    display: none;
   }
   .card .summary {
     grid-column: 1/2;
