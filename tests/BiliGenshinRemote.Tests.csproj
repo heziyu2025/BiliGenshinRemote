@@ -3,15 +3,15 @@
   <PropertyGroup>
     <ProjectGuid>{894858DF-6E99-4CEE-A771-9CE74C75045C}</ProjectGuid>
     <OutputType>Exe</OutputType>
-    <AssemblyName>BiliGameRemote.Tests</AssemblyName>
-    <RootNamespace>BiliGameRemote.Tests</RootNamespace>
+    <AssemblyName>BiliGenshinRemote.Tests</AssemblyName>
+    <RootNamespace>BiliGenshinRemote.Tests</RootNamespace>
     <OutputPath>..\artifacts\tests\$(Configuration)\</OutputPath>
     <StartupObject>TestRunner</StartupObject>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\src\BiliGameRemote.csproj">
+    <ProjectReference Include="..\src\BiliGenshinRemote.csproj">
       <Project>{235C3F50-6C93-41B0-BA15-B58C0F35E9DB}</Project>
-      <Name>BiliGameRemote</Name>
+      <Name>BiliGenshinRemote</Name>
     </ProjectReference>
     <Reference Include="System" />
     <Reference Include="System.Core" />

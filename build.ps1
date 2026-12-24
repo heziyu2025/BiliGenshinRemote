@@ -45,7 +45,7 @@ if (-not $WindowsMetadata) {
 }
 $WindowsMetadata = (Get-Item -LiteralPath $WindowsMetadata).FullName
 $buildTests = $Test -or $BrowserTest
-$project = if ($buildTests) { 'tests\BiliGameRemote.Tests.csproj' } else { 'src\BiliGameRemote.csproj' }
+$project = if ($buildTests) { 'tests\BiliGenshinRemote.Tests.csproj' } else { 'src\BiliGenshinRemote.csproj' }
 Push-Location -LiteralPath $PSScriptRoot
 try {
     Write-Host "MSBuild $MSBuild"
@@ -53,7 +53,7 @@ try {
     & $MSBuild $project /nologo /verbosity:minimal /t:Build /nodeReuse:false "/p:Configuration=$Configuration" "/p:WindowsMetadata=$WindowsMetadata"
     if ($LASTEXITCODE -ne 0) { throw "Build failed ($LASTEXITCODE)" }
     if ($buildTests) {
-        & ".\artifacts\tests\$Configuration\BiliGameRemote.Tests.exe"
+        & ".\artifacts\tests\$Configuration\BiliGenshinRemote.Tests.exe"
         if ($LASTEXITCODE -ne 0) { throw "Desktop tests failed ($LASTEXITCODE)" }
         & node.exe tests/cuewords.cjs
         if ($LASTEXITCODE -ne 0) { throw 'Cue tests failed' }

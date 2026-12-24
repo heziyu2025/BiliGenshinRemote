@@ -14,7 +14,7 @@ using System.Security.Principal;
 
 partial class Remote : Form
 {
-    const string NameText = "游戏 · B站遥控器", RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "GenshinBiliRemote";
+    const string NameText = "原神攻略遥控器", RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "GenshinBiliRemote";
     const int FirstId = 0x5151;
     readonly uint[] keys =
     {

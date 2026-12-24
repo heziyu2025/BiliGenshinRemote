@@ -1,5 +1,5 @@
 {
-  "name": "bili-game-remote-browser-tests",
+  "name": "bili-genshin-remote-browser-tests",
   "private": true,
   "description": "Only for the isolated browser tests. No web dependencies ship with the desktop app.",
   "devDependencies": { "playwright-core": "1.56.1" }

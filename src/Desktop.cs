@@ -455,7 +455,7 @@ partial class Remote
             Bounds = R(22, 16, 30, 30)
         };
         Controls.Add(logo);
-        Caption(new Label(), "攻略遥控器", 61, 12, 130, 37, 19, Art.Ink, true);
+        Caption(new Label(), NameText, 58, 12, 135, 37, 17, Art.Ink, true);
         connect = ActionIcon("link", "连接 B 站", "连接 B 站客户端", 196, 15, 111, 32, AttachClient, Art.Paper, Art.Gray, false, 12);
         SetupVolumeButton();
         ActionIcon("first", "", "1 号屏 · 恢复普通窗口", 410, 12, 38, 38, () => Command("main"));

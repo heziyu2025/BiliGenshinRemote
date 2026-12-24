@@ -18,7 +18,7 @@ partial class Remote
 
         var view = gameList = new Form
         {
-            Text = "支持的游戏 · B站遥控器",
+            Text = "支持的游戏 · " + NameText,
             Icon = Icon,
             BackColor = Color.White,
             Font = F(13),

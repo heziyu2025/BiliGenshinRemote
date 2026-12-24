@@ -1,8 +1,8 @@
-# 原神攻略助手 · B站「你的影月月」视频遥控器
+# 原神攻略遥控器
 
-BiliGameRemote 是一款 Windows 工具，让你在游戏里用快捷键控制哔哩哔哩桌面客户端。跟着「你的影月月」跑攻略时，还能保存每个分 P 的进度，在清怪、对话等指令结束时自动暂停。
+原神攻略遥控器（BiliGenshinRemote）是一款 Windows 工具，让你在游戏里用快捷键控制哔哩哔哩桌面客户端。跟着「你的影月月」跑攻略时，还能保存每个分 P 的进度，在清怪、对话等指令结束时自动暂停。
 
-**[下载 Windows x64 版 EXE](https://github.com/heziyu2025/BiliGameRemote/releases/download/v2.8.0/BiliGameRemote-2.8.0-win-x64.exe)** · [版本说明与 SHA-256](https://github.com/heziyu2025/BiliGameRemote/releases/tag/v2.8.0) · [全部 28 款游戏](docs/games.md)
+**[下载 Windows x64 版 EXE（v2.8.0，沿用旧名）](https://github.com/heziyu2025/BiliGenshinRemote/releases/download/v2.8.0/BiliGameRemote-2.8.0-win-x64.exe)** · [版本说明与 SHA-256](https://github.com/heziyu2025/BiliGenshinRemote/releases/tag/v2.8.0) · [全部 28 款游戏](docs/games.md)
 
 **支持前台游戏**　原神、崩坏：星穹铁道、明日方舟：终末地、绝区零、鸣潮、崩坏3、明日方舟、异环、无限暖暖、战双帕弥什、尘白禁区等。右键托盘图标可搜索名单和检测进程。适用于表中列出的 Windows 客户端，不包括模拟器和云游戏。
 
@@ -47,7 +47,7 @@ BiliGameRemote 是一款 Windows 工具，让你在游戏里用快捷键控制�
 .\build.ps1
 ```
 
-构建产物为 `artifacts\Release\游戏B站遥控器.exe`。桌面程序和内嵌面板合并在同一个文件中。普通构建无需 Node.js、npm 或 B 站账号。测试请看 [贡献指南](CONTRIBUTING.md)。
+构建产物为 `artifacts\Release\原神攻略遥控器.exe`。桌面程序和内嵌面板合并在同一个文件中。普通构建无需 Node.js、npm 或 B 站账号。测试请看 [贡献指南](CONTRIBUTING.md)。
 
 ## 项目说明
 

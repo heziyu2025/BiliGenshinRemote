@@ -59,14 +59,14 @@
     '<div id="bar" role="toolbar" aria-label="攻略与显示器"><button id="soundChip" type="button" hidden>' +
     icon('volume') +
     '<span></span></button>' +
-    btn('live', '影月月攻略进度', 'book') +
+    btn('live', '原神攻略遥控器', 'book') +
     btn('main', '1 号屏 · 恢复窗口', 'main') +
     btn('second', '2 号屏 · 界面最大化', 'second') +
     '</div>' +
-    '<section id="guides" role="dialog" aria-label="影月月攻略进度" hidden>' +
+    '<section id="guides" role="dialog" aria-label="原神攻略遥控器" hidden>' +
     '<header id="head">' +
     btn('back', '返回', 'back') +
-    '<strong class="trim">影月月攻略</strong><button id="completed" type="button">' +
+    '<strong class="trim">原神攻略遥控器</strong><button id="completed" type="button">' +
     icon('archive') +
     '已完成<b></b></button><button id="finishGroup" type="button" hidden></button>' +
     btn('save', '保存当前定位点', 'save') +
@@ -821,7 +821,7 @@
           ? series.title
           : completedView
             ? '已完成'
-            : '影月月攻略';
+            : '原神攻略遥控器';
     el('#head strong').title = book?.title || '';
     el('#save').hidden = editMode;
     const completed = el('#completed'),
@@ -1199,7 +1199,7 @@
       now = read();
       const own = now?.owner === '431073645';
       live.classList.toggle('tracking', own);
-      live.dataset.tip = own ? '影月月攻略 · P' + now.p + ' · ' + clock(now.sec) : '影月月攻略进度';
+      live.dataset.tip = own ? '原神攻略遥控器 · P' + now.p + ' · ' + clock(now.sec) : '原神攻略遥控器';
       el('#now').hidden = !own || !!detail || !!series || !!editing || completedView;
       el('#save').disabled = !own;
       el('#activeDone').hidden = !byId(now?.bv)?.completed;

@@ -419,7 +419,7 @@ async function archiveui(page, errors) {
   assert.equal(await loc('.series .actions span').innerText(), '已收录 2 集');
   await click('#close');
   await click('#live');
-  assert.equal(await loc('#head strong').textContent(), '影月月攻略');
+  assert.equal(await loc('#head strong').textContent(), '原神攻略遥控器');
   console.log(
     'PASS multi-part completion, empty state, archive contains independently grouped routes and series',
   );

@@ -3,8 +3,8 @@
   <PropertyGroup>
     <ProjectGuid>{235C3F50-6C93-41B0-BA15-B58C0F35E9DB}</ProjectGuid>
     <OutputType>WinExe</OutputType>
-    <AssemblyName>游戏B站遥控器</AssemblyName>
-    <RootNamespace>BiliGameRemote</RootNamespace>
+    <AssemblyName>原神攻略遥控器</AssemblyName>
+    <RootNamespace>BiliGenshinRemote</RootNamespace>
     <ApplicationIcon>remote.ico</ApplicationIcon>
     <ApplicationManifest>remote.manifest</ApplicationManifest>
     <OutputPath>..\artifacts\$(Configuration)\</OutputPath>
