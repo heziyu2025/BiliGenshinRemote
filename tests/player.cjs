@@ -1,0 +1,607 @@
+const { chromium } = require('playwright-core');
+const fs = require('node:fs'),
+  path = require('node:path'),
+  assert = require('node:assert/strict');
+const config = process.argv[2] || 'Release';
+assert.ok(['Release', 'Debug'].includes(config));
+const output = path.join(__dirname, '..', 'artifacts', 'tests', config);
+const fromFile = (name) => fs.readFileSync(path.join(output, name), 'utf8').replace(/^\uFEFF/, '');
+const sample = JSON.parse(fromFile('archivemenu.json'));
+const script = fromFile('panel-bundle.js');
+const html =
+  '<html class="bili_dark"><head><style>body{margin:0;background:#101015;color:#eee;font-family:Microsoft YaHei UI}.app_player--header{background:#1e2022;height:48px;padding:0 12px;display:flex;align-items:center;justify-content:space-between;-webkit-app-region:drag}.app_player--header-left{flex:none;width:202px;}.app_player--header-right{display:flex;align-items:center}.native{flex:none;width:282px;text-align:center;font-size:17px}.app_player--wrap{height:calc(100vh - 48px);background:linear-gradient(#393a43,#212832)}.light body{background:white;color:#222}.light .app_player--header{background:#eee}.light .app_player--wrap{background:#dfe3ec}@media(max-width:550px){.app_player--header-left{width:94px}.native{width:205px}}</style></head><body><div id="app"><div class="app_player--header"><div class="app_player--header-left">返回主页</div><div class="app_player--header-right"><div class="native">⁝　 |　 ≡　 —　 ▢　 ×</div></div></div><div class="app_player--wrap"><div class="bpx-player-video-wrap"><video></video></div></div></div></body></html>';
+
+// Grant no access to an existing browser profile. All page and caption requests are mocked.
+async function run(browser, test) {
+  const ctx = await browser.newContext({
+    viewport: { width: 1280, height: 672 },
+    deviceScaleFactor: 1.25,
+    serviceWorkers: 'block',
+  });
+  try {
+    await ctx.route('**/*', (r) =>
+      r.request().resourceType() === 'document'
+        ? r.fulfill({ body: html, contentType: 'text/html' })
+        : r.abort(),
+    );
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.toString()));
+    page.setDefaultTimeout(6000);
+    await page.goto('https://bilipc.bilibili.com/player.html', { waitUntil: 'domcontentloaded' });
+    await test(page, errors);
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+}
+async function mock(page) {
+  await page.evaluate((book) => {
+    let first = book.pages[0];
+    window.fake = {
+      cid: Number(first.cid),
+      videoData: {
+        View: {
+          bvid: book.bv,
+          owner: { mid: 431073645 },
+          pages: book.pages.map((p) => ({ ...p, cid: Number(p.cid), duration: p.len, page: p.p })),
+          title: book.title,
+        },
+      },
+    };
+    document.querySelector('#app').__vue_app__ = {
+      config: { globalProperties: { $pinia: { _s: new Map([['usePlayerStore', window.fake]]) } } },
+    };
+    window.getPlayerResumeInfo = () => ({ query: { bvid: book.bv, cid: first.cid } });
+    let v = document.querySelector('video');
+    Object.defineProperties(v, {
+      readyState: { value: 4 },
+      duration: { value: first.len },
+      currentTime: { value: first.sec, writable: true },
+      paused: { value: true, writable: true },
+      play: { value: () => Promise.resolve() },
+    });
+  }, sample.list[0]);
+  const ev = (s) => page.evaluate(s);
+  const loc = (s) => page.locator('#yy-guide-tools').locator(s);
+  const click = (s) => loc(s).first().click();
+  const shot = async (name) => {
+    await page.waitForTimeout(190);
+    const b = await loc('section').boundingBox();
+    if (!b) throw Error('no menu');
+    console.log(name, JSON.stringify(b));
+    await page.screenshot({
+      path: path.join(output, name + '.png'),
+      clip: { x: Math.max(0, b.x - 5), y: Math.max(0, b.y - 2), width: b.width + 10, height: b.height + 5 },
+    });
+    const size = page.viewportSize();
+    assert(
+      b.x >= 0 && b.y >= 0 && b.x + b.width < size.width + 1 && b.y + b.height < size.height + 1,
+      'panel within window',
+    );
+  };
+  const poll = () => ev('window.__yyGuideRemote2.poll()');
+  const push = async (d) => page.evaluate((data) => window.__yyGuideRemote2.update(data, true, ''), d);
+
+  return { ev, loc, click, shot, poll, push };
+}
+async function cues(page, errors) {
+  const { ev, loc, click, shot, poll, push } = await mock(page);
+  const first = sample.list[0];
+  const lines = [
+    [2, 3, '来把怪清一下'],
+    [3.1, 4, '好的清完怪之后'],
+    [4, 6, '清一下怪'],
+    [8, 9, '我们过一下'],
+    [9, 10, '对话'],
+    [10, 11, '过完剧情之后'],
+    [16, 17, '不需要打怪'],
+    [20, 21, '我们来把怪打一下'],
+    [26, 27, '跟他对话'],
+    [34, 35, '清一下怪'],
+    [first.pages[0].len - 2, first.pages[0].len - 0.2, '下期再见'],
+  ].map(([from, to, content]) => ({ from, to, content }));
+
+  await page.route('https://api.bilibili.com/x/player/**', async (route) => {
+    const u = new URL(route.request().url());
+    let { bvid, cid, aid } = Object.fromEntries(u.searchParams.entries());
+    if (!bvid) bvid = first.bv;
+    if (cid === '500')
+      return route.fulfill({
+        status: 403,
+        headers: {
+          'access-control-allow-origin': 'https://bilipc.bilibili.com',
+          'access-control-allow-credentials': 'true',
+        },
+        body: 'bad',
+      });
+    if (cid === '404') {
+      cid = '4321';
+    }
+    if (cid === '400') await new Promise((r) => setTimeout(r, 620));
+    await route.fulfill({
+      headers: {
+        'access-control-allow-origin': 'https://bilipc.bilibili.com',
+        'access-control-allow-credentials': 'true',
+      },
+      json: {
+        code: 0,
+        data: {
+          bvid,
+          cid,
+          aid,
+          subtitle: {
+            subtitles: [{ lan: 'ai-zh', subtitle_url: '//aisubtitle.hdslb.com/bfs/ai_subtitle/' + cid }],
+          },
+        },
+      },
+    });
+  });
+  await page.route('https://aisubtitle.hdslb.com/**', async (r) =>
+    r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { body: lines } }),
+  );
+  await page.evaluate(() => {
+    let v = (window.v = document.querySelector('video'));
+    window.fake.videoData.View.aid = 874635;
+    window.pauses = 0;
+    v.pause = () => {
+      v.paused = true;
+      window.pauses++;
+      v.dispatchEvent(new Event('pause'));
+    };
+    const fire = (kind) => v.dispatchEvent(new Event(kind));
+    window.step = (time, kind) => {
+      v.currentTime = time;
+      fire(kind || 'timeupdate');
+      return [v.paused, window.pauses];
+    };
+    window.resume = () => {
+      v.paused = false;
+      fire('play');
+    };
+    window.seek = (t) => {
+      v.currentTime = t;
+      fire('seeking');
+      fire('seeked');
+    };
+    window.switchP = (cid) => {
+      fake.cid = Number(cid);
+      window.fake.videoData.View.pages = [{ ...window.fake.videoData.View.pages[0], cid: Number(cid) }];
+      window.getPlayerResumeInfo = () => ({ query: { bvid: fake.videoData.View.bvid, cid: String(cid) } });
+      seek(0);
+      window.__yyGuideRemote2.poll();
+    };
+    v.currentTime = 0;
+  });
+  const ready = () =>
+    page.waitForFunction(() =>
+      document
+        .querySelector('#yy-guide-tools')
+        .shadowRoot.querySelector('#cueInfo')
+        .textContent.includes('下次'),
+    );
+  const read = () => loc('#cueInfo').textContent();
+  assert.equal(await ev(script), 'ready');
+  await poll();
+  await push(sample);
+  await poll();
+  await click('#live');
+  await ready();
+  assert.equal(await read(), '下次 00:03 · 清怪');
+  await shot('cueGuide');
+  await click('#close');
+  await ev('resume()');
+  assert.deepEqual(await ev('step(1);step(2);step(2.98)'), [false, 0]);
+  assert.deepEqual(await ev('step(3.03)'), [true, 1]);
+  assert(await loc('#cuePause').isVisible());
+  await page.screenshot({
+    path: path.join(output, 'cueToast.png'),
+    clip: { x: 435, y: 54, width: 410, height: 90 },
+  });
+  assert.deepEqual(await ev('resume();step(3.2);step(4);step(5);step(6.1)'), [false, 1]);
+  assert(!(await loc('#cuePause').isVisible()));
+  assert.deepEqual(await ev('seek(0);step(1);step(2);step(3.07)'), [false, 1]);
+  await poll();
+  assert.deepEqual(await ev('seek(8);v.playbackRate=2;step(9.1);step(10.04)'), [true, 2]);
+  console.log(
+    'PASS precise triggers, manual resume, short replay, duplicate fight, split talk, double speed',
+  );
+  assert.deepEqual(await ev('resume();seek(20.9);seek(21.2);step(22)'), [false, 2]);
+  await click('#live');
+  await click('#cueTalk');
+  assert.equal(await read(), '下次 00:35 · 清怪');
+  assert.deepEqual(await ev('seek(26.7);step(27.1)'), [false, 2]);
+  await click('#cueFight');
+  assert.equal(await read(), '已关闭');
+  assert.deepEqual(await ev('seek(34.8);step(35.1)'), [false, 2]);
+  await ev(script);
+  await poll();
+  await push(sample);
+  await click('#live');
+  assert.equal(await read(), '已关闭');
+  assert.equal(await loc('#cueBar').count(), 1);
+  await ev('seek(0)');
+  await click('#cueFight');
+  await click('#cueTalk');
+  await ready();
+  await page.setViewportSize({ width: 405, height: 426 });
+  await poll();
+  await shot('cueSmall');
+  await page.setViewportSize({ width: 390, height: 375 });
+  await poll();
+  await shot('cueTiny');
+  assert(await loc('#cueBar').isVisible());
+  await page.setViewportSize({ width: 1280, height: 672 });
+  await poll();
+  assert.deepEqual(await ev('seek(34.4);step(35.05)'), [true, 3]);
+  assert.deepEqual(await ev('resume();seek(12);seek(34.4);step(35.05)'), [true, 4]);
+  console.log('PASS seek across cue, independent switches, saved settings, replay re-arms after 15s rewind');
+  assert.deepEqual(await ev('seek(20.6);step(21.05)'), [true, 4]);
+  assert.deepEqual(await ev('resume();seek(20.7);fake.adLoading=true;step(21.01)'), [false, 4]);
+  assert.deepEqual(await ev('fake.adLoading=false;seek(26.6);fake.videoData.View.owner.mid=1;step(27.05)'), [
+    false,
+    4,
+  ]);
+  await poll();
+  assert(!(await loc('#cueBar').isVisible()));
+  await ev('fake.videoData.View.owner.mid=431073645;switchP(400)');
+  await page.waitForTimeout(340);
+  await ev('switchP(500)');
+  await page.waitForTimeout(820);
+  assert.equal(await read(), '字幕读取失败');
+  assert(await loc('#cueRetry').isVisible());
+  assert.deepEqual(await ev('seek(2.7);step(3.1)'), [false, 4]);
+  await ev('switchP(404)');
+  await page.waitForTimeout(500);
+  assert.deepEqual(await ev('seek(2.7);step(3.1)'), [false, 4]);
+  assert.equal(await read(), '读取字幕中…');
+  console.log(
+    'PASS skip manually paused media, ads, other UPs, stale or mismatched responses and failed tracks',
+  );
+  await ev('switchP(500)');
+  await page.waitForTimeout(380);
+  await poll();
+  await ev(
+    'window.caption=document.createElement("div");caption.className="bpx-player-subtitle-wrap";caption.innerHTML="<span class=bili-subtitle-x-subtitle-panel-major-group>清一下怪</span>";document.body.append(caption);window.line=caption.firstChild;step(53)',
+  );
+  await poll();
+  assert.equal(await read(), '跟随屏幕字幕');
+  assert.equal(await ev('pauses'), 4);
+  await ev('step(53.8);line.textContent="清完怪之后"');
+  await poll();
+  assert.equal(await ev('pauses'), 5);
+  await ev('resume();step(54.5)');
+  await poll();
+  await ev('step(55.2);line.textContent="过完对话之后"');
+  await poll();
+  assert.equal(await ev('pauses'), 5);
+  await ev('step(56);line.textContent="再对话一下"');
+  await poll();
+  await ev('step(57);line.textContent=""');
+  await poll();
+  assert.equal(await ev('pauses'), 6);
+  await ev('resume();step(58);line.textContent="把怪清一下"');
+  await poll();
+  await ev('seek(100);line.textContent=""');
+  await poll();
+  assert.equal(await ev('pauses'), 6);
+  await ev('caption.remove()');
+  console.log(
+    'PASS rendered subtitle fallback, post-action narration, stop on caption change, ignore seeking',
+  );
+  await ev('switchP(402)');
+  await ready();
+  await poll();
+  await ev('seek(2.9);v.playbackRate=1;step(2.9);v.currentTime=3.025');
+  await page.waitForTimeout(200);
+  assert.equal(await ev('pauses'), 7);
+  await ev('resume();seek(9.85);window.__yyGuideRemote2.remove();step(10.03)');
+  assert.equal(await ev('pauses'), 7);
+  assert.deepEqual(errors, []);
+  console.log('PASS scheduled stop between polls, cleanup, no page errors');
+}
+async function archiveui(page, errors) {
+  const { ev, loc, click, shot, poll, push } = await mock(page);
+  // Synthetic subtitles let the preview and the archive tests run with all network requests blocked.
+  await page.evaluate(() => {
+    const video = document.querySelector('video');
+    const cues = [
+      { startTime: 141, endTime: 143, text: '把怪清一下' },
+      { startTime: 300, endTime: 304, text: '跟他对话' },
+    ];
+    Object.defineProperty(video, 'textTracks', { value: [{ language: 'zh-CN', cues }] });
+  });
+  assert.equal(await ev(script), 'ready');
+  await poll();
+  await push(sample);
+  await poll();
+  await click('#live');
+  const titles = () => loc('.card .heading').allTextContents();
+  const up = sample.list.find((b) => b.chapter === 1),
+    down = sample.list.find((b) => b.chapter === 2);
+  const route = sample.list.find((b) => b.pages.length === 23),
+    done = sample.list.find((b) => b.completed);
+  const active = [up.seriesTitle, route.name];
+  const change = async (list, message = '', token = '') =>
+    page.evaluate(
+      ({ list, order, message, token }) =>
+        window.__yyGuideRemote2.update({ reset: false, list, order }, true, message, null, token),
+      { list, order: sample.order, message, token },
+    );
+  const set = async (books, completed, token = '') =>
+    change(
+      books.map((b) => ({ ...b, completed, completedAt: completed ? Date.now() : 0 })),
+      token ? (completed ? '已完成并归档' : '已恢复到常用列表') : '',
+      token,
+    );
+  const command = async (sel, op, id) => {
+    await page.waitForTimeout(340);
+    await click(sel);
+    const result = await poll();
+    assert.deepEqual(result.action, { op, id }, sel);
+  };
+  assert.deepEqual(await titles(), active);
+  assert.equal(await loc('#completed b').textContent(), '1');
+  const badge = {
+    kind: 'active',
+    text: '原神 20%',
+    detail: '原神 60% → 20%  ·  B 站音量不变',
+    button: '恢复',
+    visible: true,
+    game: '原神',
+  };
+  await page.evaluate((sound) => window.__yyGuideRemote2.update(null, true, '', sound), badge);
+  await loc('#query').blur();
+  assert.equal(await loc('#cueInfo').textContent(), '下次 02:23 · 清怪');
+  await shot('archiveHome');
+  await page.evaluate(() => window.__yyGuideRemote2.update(null, true, '', null));
+  await loc('#query').fill('向北出发');
+  assert(!(await loc('.series .finish').isVisible()));
+  await click('#completed');
+  assert.equal(await loc('#head strong').textContent(), '已完成');
+  assert.equal(await loc('#query').inputValue(), '');
+  assert.deepEqual(await titles(), [done.name]);
+  await shot('archiveList');
+  await click('.manage');
+  assert.equal(await loc('button[data-group="已完成"]').count(), 0);
+  await click('#back');
+  await click('#back');
+  assert.equal(await loc('#query').inputValue(), '向北出发');
+  await click('#clear');
+  console.log('PASS migrated item and no duplicate folder, isolated archive search, partial hit protection');
+  await click('.series .go');
+  assert.deepEqual(await titles(), [up.episodeTitle, down.episodeTitle]);
+  await command('.finish', 'complete', up.bv);
+  await set([up], true, 'token1');
+  assert.deepEqual(await titles(), [down.episodeTitle]);
+  await shot('archiveUndo');
+  const bar = await loc('#msg').boundingBox(),
+    box = await loc('#list').boundingBox();
+  assert(bar.y >= box.y + box.height - 1, 'undo does not cover the current guide progress');
+  await command('#undoCompletion', 'undoCompletion', 'token1');
+  await change([up], '已撤销');
+  assert.deepEqual(await titles(), [up.episodeTitle, down.episodeTitle]);
+  await command('#finishGroup', 'complete', up.seriesKey);
+  await set([up, down], true, 'token2');
+  assert.deepEqual(await titles(), [route.name]);
+  assert.equal(await loc('#completed b').textContent(), '3');
+  await click('#completed');
+  assert.deepEqual(await titles(), [up.seriesTitle, done.name]);
+  await click('.series .go');
+  assert.deepEqual(await titles(), [up.episodeTitle, down.episodeTitle]);
+  assert.equal(await loc('#finishGroup').textContent(), '整栏恢复');
+  await command('.finish', 'restore', up.bv);
+  await set([up], false, 'token3');
+  assert.deepEqual(await titles(), [down.episodeTitle]);
+  await click('#back');
+  await click('#back');
+  assert.deepEqual(await titles(), active);
+  assert.equal(await loc('.series .routeTitle').textContent(), up.episodeTitle);
+  console.log('PASS finish and undo, whole series, partial restore, latest active route');
+  await click('.card:not(.series) .go');
+  assert.equal(await loc('.routeBox').count(), 23);
+  await command('#finishGroup', 'complete', route.bv);
+  await set([route], true, 'token4');
+  assert.deepEqual(await titles(), [up.seriesTitle]);
+  await command('.series .finish', 'complete', up.seriesKey);
+  await set([up], true, 'token5');
+  assert.equal(await loc('.card').count(), 0);
+  assert((await loc('#empty').textContent()).includes('已完成'));
+  await click('#completed');
+  assert.equal(await loc('.card').count(), 3);
+  await click('[data-id="' + route.bv + '"] .go');
+  assert.equal(await loc('.routeBox').count(), 23);
+  await click('#back');
+  await command('.series .finish', 'restore', up.seriesKey);
+  await set([up, down], false, 'token6');
+  assert.equal(await loc('.series').count(), 0);
+  await click('#back');
+  assert.equal(await loc('.series .actions span').innerText(), '已收录 2 集');
+  await click('#close');
+  await click('#live');
+  assert.equal(await loc('#head strong').textContent(), '影月月攻略');
+  console.log(
+    'PASS multi-part completion, empty state, archive contains independently grouped routes and series',
+  );
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 410, height: 430 });
+  await poll();
+  await click('#completed');
+  assert.equal(await loc('#list').evaluate((n) => n.getAnimations().length), 0);
+  await shot('archiveSmall');
+  await click('#back');
+  await click('.series .go');
+  await shot('archiveSeriesSmall');
+  assert.deepEqual(errors, []);
+  console.log('PASS reduced motion and small view');
+  const multi = JSON.parse(fromFile('sound-multi.json'));
+  await page.evaluate((m) => window.__yyGuideRemote2.update(null, true, '', m), multi);
+  await poll();
+  await command('.finish', 'complete', up.bv);
+  await page.evaluate(
+    ({ m, b, order }) =>
+      window.__yyGuideRemote2.update(
+        { reset: false, order, list: [{ ...b, completed: true, completedAt: Date.now() }] },
+        true,
+        '已完成并归档',
+        m,
+        'small',
+      ),
+    { m: multi, b: up, order: sample.order },
+  );
+  await shot('archiveSmallAudio');
+  assert.equal(await loc('.volumeRow').count(), 3);
+  await command('#undoCompletion', 'undoCompletion', 'small');
+  assert.deepEqual(errors, []);
+  console.log('PASS undo remains clickable with all three game badges on a small screen');
+}
+async function cuemedia(page, errors) {
+  await page.route('https://api.bilibili.com/x/player/**', async (r) => {
+    await r.fulfill({
+      headers: {
+        'access-control-allow-origin': 'https://bilipc.bilibili.com',
+        'access-control-allow-credentials': 'true',
+      },
+      json: {
+        code: 0,
+        data: {
+          bvid: 'BVDemo000001',
+          cid: 10001,
+          aid: 874635,
+          subtitle: {
+            subtitles: [
+              { lan: 'ai-zh', subtitle_url: '//aisubtitle.hdslb.com/bfs/ai_subtitle/prod/demo.json' },
+            ],
+          },
+        },
+      },
+    });
+  });
+  await page.route('https://aisubtitle.hdslb.com/**', async (r) =>
+    r.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: {
+        body: [
+          { from: 0.1, to: 1.1, content: '把怪清一下' },
+          { from: 1.1, to: 2.1, content: '清完怪之后' },
+          { from: 2.2, to: 3.4, content: '来跟他对话' },
+          { from: 3.4, to: 4, content: '过完剧情之后' },
+        ],
+      },
+    }),
+  );
+  await page.evaluate(async () => {
+    const rate = 16000,
+      n = rate * 5;
+    const data = new Uint8Array(44 + 2 * n),
+      view = new DataView(data.buffer);
+    const str = (i, s) => [...s].forEach((c, j) => (data[i + j] = c.charCodeAt(0)));
+    str(0, 'RIFF');
+    view.setUint32(4, n * 2 + 36, true);
+    str(8, 'WAVEfmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    str(36, 'data');
+    view.setUint32(40, n * 2, true);
+    const v = (window.v = document.querySelector('video'));
+    v.muted = true;
+    const ready = new Promise((resolve, reject) => {
+      v.oncanplay = () => resolve();
+      v.onerror = () => reject('silent wav');
+    });
+    v.src = URL.createObjectURL(new Blob([data], { type: 'audio/wav' }));
+    await ready;
+    const cid = 10001,
+      bvid = 'BVDemo000001';
+    const fake = {
+      cid,
+      videoData: {
+        View: {
+          bvid,
+          aid: 874635,
+          owner: { mid: 431073645 },
+          title: '测试',
+          pages: [{ cid, duration: 5, page: 1, part: '测试' }],
+        },
+      },
+    };
+    document.querySelector('#app').__vue_app__ = {
+      config: { globalProperties: { $pinia: { _s: new Map([['usePlayerStore', fake]]) } } },
+    };
+    window.getPlayerResumeInfo = () => ({ query: { bvid, cid } });
+  });
+  assert.equal(await page.evaluate(script), 'ready');
+  await page.evaluate(() => {
+    window.loop = setInterval(() => window.__yyGuideRemote2.poll(), 270);
+    window.__yyGuideRemote2.poll();
+  });
+  await page.waitForFunction(() =>
+    document
+      .querySelector('#yy-guide-tools')
+      .shadowRoot.querySelector('#cueInfo')
+      .textContent.includes('下次'),
+  );
+  for (const [t, kind, rate] of [
+    [1.1, '清怪', 1],
+    [3.4, '对话', 2],
+  ]) {
+    await page.evaluate(async (r) => {
+      v.playbackRate = r;
+      await v.play();
+    }, rate);
+    await page.waitForFunction(() => v.paused, null, { timeout: 3800 });
+    let at = await page.evaluate(() => v.currentTime),
+      msg = await page.locator('#yy-guide-tools').locator('#cuePause').textContent();
+    assert(msg.includes(kind));
+    assert(at >= t - 0.025 && at < t + 0.39);
+    console.log(
+      'PASS real HTML media element',
+      kind,
+      rate + 'x',
+      Math.round((at - t) * 1000) + 'ms from target',
+    );
+    await page.waitForTimeout(200);
+  }
+  await page.evaluate(() => v.play());
+  await page.waitForFunction(() => v.ended);
+  await page.evaluate(() => {
+    clearInterval(loop);
+    window.__yyGuideRemote2.remove();
+    URL.revokeObjectURL(v.src);
+  });
+  assert.deepEqual(errors, []);
+  console.log('PASS manual continue to natural end');
+}
+
+async function main() {
+  const browserNames = process.env.TEST_BROWSER ? [process.env.TEST_BROWSER] : ['chrome', 'msedge'];
+  let browser;
+  for (const channel of browserNames) {
+    try {
+      browser = await chromium.launch({
+        channel,
+        headless: true,
+        args: ['--disable-background-networking', '--disable-default-apps', '--disable-sync'],
+      });
+      break;
+    } catch (e) {
+      if (channel === browserNames.at(-1)) throw e;
+    }
+  }
+  try {
+    await run(browser, cues);
+    await run(browser, archiveui);
+    await run(browser, cuemedia);
+  } finally {
+    await browser.close();
+  }
+}
+main().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

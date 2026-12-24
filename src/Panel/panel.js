@@ -1,0 +1,1254 @@
+(() => {
+  const key = '__yyGuideRemote2';
+  if (location.origin !== 'https://bilipc.bilibili.com' || location.pathname !== '/player.html')
+    return 'wrong';
+  window[key]?.remove();
+  const host = document.createElement('div'),
+    root = host.attachShadow({ mode: 'open' });
+  host.id = 'yy-guide-tools';
+  const icons = {
+    archive: '<path d="M3 4h18v4H3zM5 8v12h14V8M9 12h6"/>',
+    finish: '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.7 2.7L16 9.3"/>',
+    restore: '<path d="M4 10a8.3 8.3 0 1 1 2.2 8.1M4 4.5V10h5.5"/><path d="M12 8v4l3 2"/>',
+    volume: '<path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>',
+    star: '<path d="m12 2.9 2.8 5.8 6.4 1-4.6 4.4 1 6.5-5.6-3-5.7 3 1.1-6.5-4.6-4.4 6.4-1Z"/>',
+    edit: '<path d="m4 16-1 5 5-1 12-12a2.93 2.93 0 0 0-4-4ZM14 6l4 4"/>',
+    arrow: '<path d="m9 5 7 7-7 7"/>',
+    back: '<path d="m14 5-7 7 7 7"/>',
+    route: '<path d="M9 6h12M9 12h12M9 18h12M3.5 6H4m-.5 6H4m-.5 6H4" />',
+    filter:
+      '<path d="M3 7.5h4m4 0h10M3 16.5h10m4 0h4"/><circle cx="9" cy="7.5" r="2.4"/><circle cx="15" cy="16.5" r="2.4"/>',
+    folder:
+      '<path d="M2 7V5c0-1 .8-1.5 1.5-1.5h6l2.5 3h8c1.2 0 2 .9 2 2v9.8c0 1.3-.8 2.2-2 2.2H4c-1 0-2-1-2-2V7Zm0 3h20"/>',
+    pin: '<path d="M6.5 4h11m-9 0v6l-3 4v1h13v-1l-3-4V4M12 15v6"/>',
+    rewind: '<path d="M4 10a8 8 0 1 1 .8 6.2M4 4v6h6"/>',
+    tick: '<path d="m5 12 4 4 10-9"/>',
+    book: '<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.6L5 21V4a1 1 0 0 1 1-1Z"/><path d="m10 7 4 2.6-4 2.6Z" fill="currentColor" stroke-width="1.1"/>',
+    save: '<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.6L5 21V4a1 1 0 0 1 1-1Z"/><path d="M9 9.5h6m-3-3v6"/>',
+    search: '<circle cx="10" cy="10" r="6.5"/><path d="m15 15 5.5 5.5"/>',
+    close: '<path d="m6 6 12 12M18 6 6 18"/>',
+    play: '<path d="M7 5.5v13l11-6.5Z" fill="currentColor" stroke-width="1.4"/>',
+    check: '<path d="m4 12 5 5L20 6"/>',
+    main: '<rect x="2" y="3.5" width="20" height="13.5" rx="2.2"/><path d="M12 17v3.5m-4 0h8M10.6 8.2l1.8-1.1v6.2"/>',
+    second:
+      '<rect x="2" y="3.5" width="20" height="13.5" rx="2.2"/><path d="M12 17v3.5m-4 0h8M10 8.6a2 1.9 0 0 1 4 .2c0 1.6-2.6 2.8-4 4.5h4.2" stroke-width="1.55"/>',
+  };
+  const icon = (k) =>
+    '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+    icons[k] +
+    '</svg>';
+  function btn(id, title, k, cl = '') {
+    return (
+      '<button id="' +
+      id +
+      '" type="button" aria-label="' +
+      title +
+      '" data-tip="' +
+      title +
+      '" class="ic ' +
+      cl +
+      '">' +
+      icon(k) +
+      '</button>'
+    );
+  }
+  root.innerHTML =
+    '<style>' +
+    panelStyles +
+    '</style>' +
+    '<div id="bar" role="toolbar" aria-label="攻略与显示器"><button id="soundChip" type="button" hidden>' +
+    icon('volume') +
+    '<span></span></button>' +
+    btn('live', '影月月攻略进度', 'book') +
+    btn('main', '1 号屏 · 恢复窗口', 'main') +
+    btn('second', '2 号屏 · 界面最大化', 'second') +
+    '</div>' +
+    '<section id="guides" role="dialog" aria-label="影月月攻略进度" hidden>' +
+    '<header id="head">' +
+    btn('back', '返回', 'back') +
+    '<strong class="trim">影月月攻略</strong><button id="completed" type="button">' +
+    icon('archive') +
+    '已完成<b></b></button><button id="finishGroup" type="button" hidden></button>' +
+    btn('save', '保存当前定位点', 'save') +
+    btn('close', '收起', 'close') +
+    '</header>' +
+    '<div id="compact">' +
+    btn('one', '1 号屏 · 恢复窗口', 'main') +
+    btn('two', '2 号屏 · 界面最大化', 'second') +
+    '</div>' +
+    '<div id="soundLine" role="status" aria-live="polite" hidden></div>' +
+    '<div id="now" hidden><div class="line"><span class="here">当前</span><span id="current" class="trim"></span><span id="activeDone" hidden>已完成</span><span id="time"></span></div><div id="partLine" class="line"><span id="number" class="tag"></span><span id="part" class="trim"></span></div><div class="track"><i class="fill"></i></div></div>' +
+    '<div id="tools"><div class="search">' +
+    icon('search') +
+    '<input id="query" aria-label="搜索攻略及分 P" placeholder="搜攻略、地区、版本、分 P" maxlength="80" spellcheck="false" autocomplete="off"><button id="clear" type="button" aria-label="清空搜索" hidden>' +
+    icon('close') +
+    '</button></div>' +
+    btn('favorite', '只看收藏', 'star') +
+    btn('filter', '筛选和分组', 'filter') +
+    '</div>' +
+    '<div id="filters" hidden></div><div class="label"><span id="count"></span><span id="applied" class="trim"></span><button id="reset" hidden>重置筛选</button></div><div id="list"></div>' +
+    '<div id="editForm" hidden><div id="original"></div><label>攻略名称<input id="alias" maxlength="72" autocomplete="off" placeholder="留空使用识别名"></label><label>我的分组<input id="folder" maxlength="24" autocomplete="off" placeholder="输入新分组或选择已有分组"></label><div class="choices" id="folders"></div><div class="line"><button class="flat" id="restoreName">恢复识别名</button><button id="commit" class="mini">' +
+    icon('check') +
+    '保存</button></div></div>' +
+    '<span id="msg" role="status"></span></section>';
+  const el = (s) => root.querySelector(s),
+    panel = el('section'),
+    list = el('#list'),
+    input = el('#query'),
+    live = el('#live');
+  el('#one').append('恢复窗口');
+  el('#two').append('界面最大化');
+  live.setAttribute('aria-controls', 'guides');
+  live.setAttribute('aria-expanded', 'false');
+  live.setAttribute('aria-haspopup', 'dialog');
+  let now = null,
+    rows = [],
+    seen = Date.now(),
+    touch = seen,
+    dirty = true,
+    notifyTimer = 0,
+    disposed = false;
+  const clock = (n) => {
+    n = Math.max(0, Math.floor(n || 0));
+    return (
+      (n >= 3600 ? Math.floor(n / 3600) + ':' : '') +
+      String(Math.floor(n / 60) % 60).padStart(2, '0') +
+      ':' +
+      String(n % 60).padStart(2, '0')
+    );
+  };
+  const progress = (r) => Math.max(0, Math.min(100, (100 * r.sec) / (r.len || 1))) + '%';
+  const video = () =>
+    document.querySelector('.bpx-player-video-wrap video') || document.querySelector('video');
+  function read() {
+    const v = video(),
+      g = document
+        .querySelector('#app')
+        ?.__vue_app__?.config?.globalProperties?.$pinia?._s?.get('usePlayerStore');
+    const a = g?.videoData?.View,
+      r = window.getPlayerResumeInfo?.(),
+      q = r?.query;
+    if (
+      !v ||
+      !(v.duration > 0) ||
+      !Number.isFinite(v.duration) ||
+      v.readyState < 1 ||
+      g?.adLoading ||
+      g?.dataLoading ||
+      !a?.bvid ||
+      !r ||
+      (q?.bvid && q.bvid !== a.bvid)
+    )
+      return null;
+    const cid = Number(g?.cid || q?.cid),
+      page = a.pages?.find((o) => Number(o.cid) === cid);
+    if (!page || Math.abs(v.duration - page.duration) > 4 || String(a.owner?.mid) !== '431073645')
+      return null;
+    return {
+      bv: a.bvid,
+      cid: String(cid),
+      p: +page.page,
+      title: a.title,
+      part: page.part,
+      owner: String(a.owner?.mid || ''),
+      sec: v.currentTime,
+      len: v.duration,
+      paused: v.paused,
+      visible: document.visibilityState === 'visible' || !v.paused,
+    };
+  }
+  const filters = { game: '', kind: '', version: '', folder: '' };
+  const filterLabels = { game: '游戏', kind: '类型', version: '版本', folder: '分组' };
+  let completedView = false,
+    priorList = null,
+    lastView = '',
+    lastAction = -Infinity;
+  const inScope = (b) => !!b.completed === completedView;
+  const scope = () => rows.filter(inScope);
+  const subtle = (node, frames, duration = 145) => {
+    if (!node || panel.hidden || !node.animate || matchMedia('(prefers-reduced-motion: reduce)').matches)
+      return;
+    node.animate(frames, { duration, easing: 'cubic-bezier(.2,.7,.35,1)' });
+  };
+  let onlyStar = false,
+    detail = '',
+    series = null,
+    editing = '',
+    homeQuery = '',
+    homeScroll = 0,
+    pageFocus = '',
+    lastRoutes = '',
+    lastRoutesAt = 0;
+  const commands = [];
+  const byId = (id) => rows.find((b) => b.bv === id);
+  const recent = (b) => b.pages.find((p) => p.cid === b.latest) || b.pages[0];
+  const groupNames = () =>
+    Array.from(new Set(rows.map((r) => r.folder).filter(Boolean))).sort((a, b) =>
+      a.localeCompare(b, 'zh-CN'),
+    );
+  const kinds = (b) => b.kinds || [b.kind];
+  const isQuest = (s) => s === '开图主线' || s === '世界任务';
+  const labels = (k) =>
+    Array.from(
+      new Set(
+        scope()
+          .flatMap((r) => (k === 'kind' ? kinds(r) : [r[k]]))
+          .filter(Boolean),
+      ),
+    ).sort((a, b) =>
+      k === 'version' ? b.localeCompare(a, 'zh-CN', { numeric: true }) : a.localeCompare(b, 'zh-CN'),
+    );
+  const normalize = (t) =>
+    String(t || '')
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[·\s，、\-_\/（）()]/g, '');
+  const notify = (text, ms = 2100, undo = '') => {
+    clearTimeout(notifyTimer);
+    el('#msg').classList.toggle('canUndo', !!undo);
+    el('#msg').textContent = panel.hidden ? '' : text;
+    if (undo && !panel.hidden) {
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.id = 'undoCompletion';
+      cancel.textContent = '撤销';
+      cancel.onclick = () => {
+        cancel.disabled = true;
+        queue('undoCompletion', undo);
+      };
+      el('#msg').append(cancel);
+    }
+    el('#save').innerHTML = icon(text.startsWith('已保存定位点') ? 'check' : 'save');
+    notifyTimer = setTimeout(() => {
+      el('#msg').textContent = '';
+      el('#save').innerHTML = icon('save');
+    }, ms);
+  };
+  function queue(op, id = '', fields = {}) {
+    if (commands.length > 4) return;
+    commands.push({ op, id, ...fields });
+    if (['save', 'edit'].includes(op)) notify('保存中…', 3000);
+  }
+  function setTip(node, text) {
+    node.setAttribute('aria-label', text);
+    if (node.classList.contains('ic')) node.dataset.tip = text;
+    else node.title = text;
+  }
+  let sound = null;
+  const soundClicks = new Map();
+  const audioRows = () => (sound?.games?.length ? sound.games : [sound]);
+  function soundCommand(item) {
+    const game = item?.game || 'default';
+    if (!sound?.visible || !item?.button || Date.now() - (soundClicks.get(game) || 0) < 650) return;
+    soundClicks.set(game, Date.now());
+    queue('sound', item.id || item.kind);
+  }
+  function setSound(next) {
+    if (JSON.stringify(next) === JSON.stringify(sound)) return;
+    sound = next;
+    const shown = !!sound?.visible,
+      chip = el('#soundChip'),
+      line = el('#soundLine');
+    chip.hidden = line.hidden = !shown;
+    line.replaceChildren();
+    host.classList.toggle('audioShown', shown);
+    host.classList.toggle('softVolume', shown && ['bypass', 'manual', 'kept'].includes(sound.kind));
+    host.classList.toggle('warnVolume', shown && sound.kind === 'error');
+    if (shown) {
+      chip.querySelector('span').textContent = sound.text;
+      const items = audioRows(),
+        multi = items.length > 1;
+      chip.disabled = !multi && !sound.button;
+      const help = multi
+        ? '分游戏设置音量'
+        : sound.button === '恢复'
+          ? '恢复原音量，本次不再降低'
+          : sound.button;
+      setTip(chip, sound.detail + (help ? '，点击' + help : ''));
+      items.forEach((item, i) => {
+        const row = document.createElement('div');
+        row.className = 'volumeRow';
+        row.dataset.game = item.game || '';
+        row.classList.toggle('soft', ['bypass', 'manual', 'kept'].includes(item.kind));
+        row.classList.toggle('warn', item.kind === 'error');
+        row.innerHTML = icon('volume') + '<span class="trim"></span>';
+        row.querySelector('span').textContent = multi
+          ? item.detail.replace(/\s*·\s*B 站(?:音量)?不变$/, '')
+          : item.detail;
+        row.title = item.detail;
+        if (item.button) {
+          const action = document.createElement('button');
+          action.type = 'button';
+          action.className = 'soundToggle';
+          if (!i) action.id = 'soundToggle';
+          action.textContent = item.button;
+          setTip(
+            action,
+            (item.game || '') + ' · ' + (item.button === '恢复' ? '恢复原音量，本次不再降低' : item.button),
+          );
+          action.onclick = () => soundCommand(item);
+          row.append(action);
+        }
+        line.append(row);
+      });
+      poke();
+    }
+    layout();
+  }
+  el('#soundChip').onclick = () => {
+    if (!sound?.visible) return;
+    const items = audioRows();
+    if (items.length > 1) {
+      if (panel.hidden) live.click();
+      el('#soundLine').scrollTop = 0;
+      return;
+    }
+    soundCommand(items[0]);
+  };
+  function clearSearch() {
+    input.value = '';
+    el('#clear').hidden = true;
+  }
+  function redraw(top = false) {
+    dirty = true;
+    draw();
+    if (top) list.scrollTop = 0;
+  }
+  function setFavorite() {
+    el('#favorite').setAttribute('aria-pressed', String(onlyStar));
+    setTip(el('#favorite'), onlyStar ? '显示全部攻略' : '只看收藏');
+  }
+  function changeScope(done) {
+    if (done === completedView) return;
+    if (done)
+      priorList = { query: input.value, star: onlyStar, filters: { ...filters }, scroll: list.scrollTop };
+    completedView = done;
+    if (done) {
+      reset();
+      position();
+      return;
+    }
+    const prev = priorList;
+    priorList = null;
+    onlyStar = !!prev?.star;
+    setFavorite();
+    for (const k in filters) filters[k] = prev?.filters?.[k] || '';
+    input.value = prev?.query || '';
+    el('#clear').hidden = !input.value;
+    refreshFilters();
+    showFilters(false);
+    list.scrollTop = prev?.scroll || 0;
+    position();
+  }
+  function completeItem(id, node) {
+    if (!id || Date.now() - lastAction < 320) return;
+    lastAction = Date.now();
+    subtle(
+      node,
+      [
+        { transform: 'scale(1)' },
+        { transform: 'scale(.97)', opacity: 0.63 },
+        { transform: 'scale(1)', opacity: 1 },
+      ],
+      170,
+    );
+    queue(completedView ? 'restore' : 'complete', id);
+  }
+  function updateCompletionButton(button, id, count = 0) {
+    const op = completedView ? '恢复' : '标记完成';
+    const help = count
+      ? (completedView ? '恢复本栏的 ' : '标记完成并归档本栏的 ') + count + ' 集'
+      : completedView
+        ? '恢复到常用列表'
+        : '标记完成并归档，保留进度与分组';
+    const group = button.id === 'finishGroup';
+    const key = [op, count, group].join('/');
+    if (button.dataset.op !== key) {
+      button.dataset.op = key;
+      button.innerHTML = icon(completedView ? 'restore' : 'finish');
+      if (group) button.append(count ? (completedView ? '整栏恢复' : '整栏完成') : op);
+      setTip(button, help);
+    }
+    button.onclick = () => completeItem(id, group ? button : button.closest('.card'));
+  }
+  function refreshFilters() {
+    const box = el('#filters');
+    box.replaceChildren();
+    Object.keys(filters).forEach((k) => {
+      const values = labels(k);
+      const wrap = document.createElement('div');
+      wrap.className = 'chips';
+      const head = document.createElement('span');
+      head.textContent = filterLabels[k];
+      const group = document.createElement('div');
+      group.className = 'choices';
+      wrap.append(head, group);
+      if (filters[k] && !values.includes(filters[k]) && filters[k] !== '_none_') filters[k] = '';
+      if (k === 'folder' && scope().some((b) => !b.folder)) values.push('_none_');
+      for (const value of ['', ...values]) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.textContent = value === '_none_' ? '未分组' : value || '全部';
+        chip.dataset.field = k;
+        chip.dataset.value = value;
+        chip.setAttribute('aria-pressed', String(filters[k] === value));
+        chip.onclick = () => {
+          filters[k] = value;
+          for (const x of group.children) x.setAttribute('aria-pressed', String(x === chip));
+          redraw(true);
+        };
+        group.append(chip);
+      }
+      box.append(wrap);
+    });
+  }
+  function showFilters(on) {
+    el('#filters').hidden = !on;
+    el('#filter').setAttribute('aria-pressed', String(on));
+    if (on) refreshFilters();
+    redraw();
+  }
+  function reset() {
+    onlyStar = false;
+    setFavorite();
+    for (const k in filters) filters[k] = '';
+    clearSearch();
+    refreshFilters();
+    showFilters(false);
+    redraw(true);
+  }
+  function matches(b) {
+    if (!inScope(b)) return [];
+    if (detail && detail !== b.bv) return [];
+    if (series && series.key !== b.seriesKey) return [];
+    if (!detail && !series) {
+      if (onlyStar && !b.fav) return [];
+      if (
+        Object.entries(filters).some(
+          ([k, v]) => v && (k === 'kind' ? !kinds(b).includes(v) : v === '_none_' ? !!b[k] : v !== b[k]),
+        )
+      )
+        return [];
+    }
+    const words = input.value
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => (/^[①-⑳]$/.test(w) ? '开图主线' : '') + w.normalize('NFKC').toLowerCase());
+    const base = normalize(
+      [
+        b.game,
+        b.name,
+        b.original,
+        b.title,
+        b.area,
+        b.kind,
+        b.version,
+        b.bv,
+        b.folder,
+        b.seriesTitle,
+        b.episodeTitle,
+      ].join(' '),
+    );
+    const numbered =
+      /^(#|[风岩雷草水火冰]?神瞳|影生翼滴|枪械蓝图|宝箱|摩拉堆|玉帛|纹路精巧的纽扣|绯红玉髓|流明晶石|地灵龛)(\d{1,5})$/;
+    const types = words.filter(isQuest);
+    if (!detail && !series && filters.kind) types.push(filters.kind);
+    const pages = types.length
+      ? b.pages.filter((p) => types.every((t) => (p.types || kinds(b)).includes(t)))
+      : b.pages;
+    const chapter = /^开图主线(\d{1,3})$/;
+    const rest = words.filter(
+      (w) =>
+        !isQuest(w) &&
+        (chapter.test(w) || /^p\d+$/i.test(w) || numbered.test(w) || !base.includes(normalize(w))),
+    );
+    if (!rest.length) return pages;
+    return pages.filter((r) =>
+      rest.every((w) => {
+        if (/^p\d+$/i.test(w)) return r.p === Number(w.slice(1));
+        const part = chapter.exec(w);
+        if (part)
+          return (
+            (r.types || kinds(b)).includes('开图主线') &&
+            (r.types ? r.partChapter : b.chapter) === Number(part[1])
+          );
+        const m = numbered.exec(w);
+        if (!m) return normalize(r.part).includes(normalize(w));
+        const tag = m[1].endsWith('神瞳') ? '神瞳' : m[1],
+          n = Number(m[2]);
+        return r.label?.ranges?.some(
+          (x) => (x.name === tag || (tag === '宝箱' && x.name === '#')) && x.from <= n && x.to >= n,
+        );
+      }),
+    );
+  }
+  function openSeries(item) {
+    series = { key: item.id, title: item.b.seriesTitle, query: input.value, scroll: list.scrollTop };
+    clearSearch();
+    el('#filters').hidden = true;
+    el('#filter').setAttribute('aria-pressed', 'false');
+    redraw(true);
+    position();
+    if (item.hits < item.total) {
+      const n = [...list.children].find((t) => t.dataset.id === item.b.bv);
+      if (n) list.scrollTop = Math.max(0, n.offsetTop - list.offsetTop - 12);
+    }
+  }
+  function closeSeries() {
+    const prev = series;
+    series = null;
+    input.value = prev.query;
+    el('#clear').hidden = !input.value;
+    redraw();
+    list.scrollTop = prev.scroll;
+    position();
+  }
+  function showPage(id, match, keep = false) {
+    if (!detail) {
+      homeQuery = input.value;
+      homeScroll = list.scrollTop;
+    }
+    detail = id;
+    editing = '';
+    pageFocus = match || '';
+    input.value = keep ? homeQuery : '';
+    el('#clear').hidden = !input.value;
+    el('#filters').hidden = true;
+    el('#filter').setAttribute('aria-pressed', 'false');
+    redraw(true);
+    position();
+    if (pageFocus) {
+      const target = [...list.children].find((n) => n.dataset.id === pageFocus);
+      if (target) list.scrollTop = Math.max(0, target.offsetTop - list.offsetTop - 22);
+    }
+  }
+  function back() {
+    if (editing) {
+      editing = '';
+      redraw();
+      position();
+      return;
+    }
+    if (detail) {
+      detail = '';
+      input.value = homeQuery;
+      el('#clear').hidden = !input.value;
+      redraw();
+      list.scrollTop = homeScroll;
+      position();
+      return;
+    }
+    if (series) {
+      closeSeries();
+      return;
+    }
+    if (!el('#filters').hidden) {
+      showFilters(false);
+      return;
+    }
+    if (completedView) {
+      changeScope(false);
+      return;
+    }
+    dismiss();
+  }
+  function edit(id) {
+    const b = byId(id);
+    if (!b) return;
+    editing = id;
+    el('#alias').value = b.alias || '';
+    el('#alias').placeholder = b.original;
+    el('#original').textContent = b.title;
+    el('#folder').value = b.folder || '';
+    const container = el('#folders');
+    container.replaceChildren();
+    const choices = Array.from(new Set(['', ...groupNames(), '正在跟跑', '稍后补漏']));
+    for (const label of choices) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.textContent = label || '未分组';
+      chip.onclick = () => {
+        el('#folder').value = label;
+        el('#folder').oninput();
+      };
+      chip.dataset.group = label;
+      container.append(chip);
+    }
+    el('#folder').oninput = () => {
+      for (const n of container.children)
+        n.setAttribute('aria-pressed', String(n.dataset.group === el('#folder').value.trim()));
+    };
+    el('#folder').oninput();
+    showFilters(false);
+    redraw();
+    position();
+    el('#alias').focus({ preventScroll: true });
+  }
+  function apply() {
+    if (!editing) return;
+    queue('edit', editing, { folder: el('#folder').value.trim(), alias: el('#alias').value.trim() });
+    back();
+  }
+  function jump(b, r, op = 'resume') {
+    queue(op, b.bv + '_' + r.cid);
+    dismiss();
+  }
+  function mini(cls, key, title, fn) {
+    const m = document.createElement('button');
+    m.type = 'button';
+    m.className = 'mini ' + cls;
+    m.innerHTML = icon(key);
+    setTip(m, title);
+    m.onclick = fn;
+    return m;
+  }
+  function makeCard(id, grouped = false) {
+    const b = document.createElement('article');
+    b.className = 'card';
+    b.dataset.id = id;
+    b.innerHTML =
+      '<button class="headline"><span class="trim heading"></span><span class="game"></span></button><div class="actions"></div><div class="details"></div>' +
+      '<button class="summary"><div class="line"><span class="resume">' +
+      icon('play') +
+      '</span><div class="body"><div class="line"><span class="tag"></span><span class="routeTitle trim"></span></div><div class="meta"><span class="track"><i class="fill"></i></span><span class="duration"></span><time></time></div></div></div></button><button class="go"></button>';
+    if (grouped) {
+      b.classList.add('series');
+      b.querySelector('.actions').append(document.createElement('span'));
+      b.querySelector('.headline').insertAdjacentHTML('afterbegin', icon('route'));
+      b.querySelector('.go').innerHTML = '选集' + icon('arrow');
+    } else
+      b.querySelector('.actions').append(
+        mini('mark', 'star', '收藏', () => queue('star', id)),
+        mini('manage', 'edit', '重命名和分组', () => edit(id)),
+      );
+    b.querySelector('.actions').append(mini('finish', 'finish', '标记完成', () => {}));
+    return b;
+  }
+  function resumePage(b, matching) {
+    const last = recent(b);
+    return matching.includes(last) ? last : matching.find((p) => p.stamp) || matching[0];
+  }
+  function fillProgress(card, b, r) {
+    const pick = (s) => card.querySelector(s);
+    pick('.summary').onclick = () => jump(b, r);
+    setTip(
+      pick('.summary'),
+      (r.stamp ? '继续播放' : '从头播放') + ' P' + r.p + ' · ' + r.part + ' · ' + clock(r.sec),
+    );
+    pick('.duration').textContent = r.stamp ? clock(r.sec) + ' / ' + clock(r.len) : '未看 · ' + clock(r.len);
+    pick('.fill').style.width = progress(r);
+    pick('time').textContent = String(r.stamp || '').replace(new Date().getFullYear() + '-', '');
+  }
+  function overview(hits) {
+    // Input is in last-played order. Keep the first matching episode as the resume target.
+    const totals = new Map(),
+      groups = new Map(),
+      result = [];
+    for (const b of rows)
+      if (inScope(b) && b.seriesKey) totals.set(b.seriesKey, (totals.get(b.seriesKey) || 0) + 1);
+    for (const x of hits) {
+      const id = x.b.seriesKey;
+      if (!id) {
+        result.push(x);
+        continue;
+      }
+      if (!groups.has(id)) {
+        const item = { ...x, id, total: totals.get(id), hits: 0 };
+        groups.set(id, item);
+        result.push(item);
+      }
+      groups.get(id).hits++;
+    }
+    return result;
+  }
+  function fillSeries(card, x) {
+    const { b, m, total, hits } = x,
+      r = resumePage(b, m),
+      pick = (s) => card.querySelector(s);
+    pick('.heading').textContent = b.seriesTitle;
+    pick('.game').textContent = b.game;
+    pick('.actions span').textContent =
+      hits === total
+        ? (completedView ? '已完成 ' : '已收录 ') + total + ' 集'
+        : '匹配 ' + hits + ' / ' + total + ' 集';
+    pick('.finish').hidden = hits !== total;
+    if (hits === total) updateCompletionButton(pick('.finish'), x.id, total);
+    pick('.tag').textContent = hits < total ? '匹配' : r.stamp ? '续看' : '播放';
+    pick('.routeTitle').textContent = b.episodeTitle + (b.pages.length > 1 ? ' · P' + r.p : '');
+    pick('.headline').onclick = pick('.go').onclick = () => openSeries(x);
+    setTip(
+      pick('.headline'),
+      b.seriesTitle + '，查看' + (completedView ? '已完成' : '已收录') + '的 ' + total + ' 集',
+    );
+    setTip(pick('.go'), '按章节查看、收藏和管理各集');
+    fillProgress(card, b, r);
+  }
+  function fillCard(card, b, matching) {
+    const r = resumePage(b, matching);
+    const pick = (s) => card.querySelector(s);
+    pick('.heading').textContent = series ? b.episodeTitle : b.name;
+    pick('.game').textContent = b.game;
+    const title = pick('.headline');
+    title.title = b.title;
+    title.setAttribute('aria-label', b.name + '，查看分 P');
+    const show = () => showPage(b.bv, r.cid, matching.length !== b.pages.length);
+    title.onclick = show;
+    pick('.go').onclick = show;
+    const mark = pick('.mark');
+    mark.classList.toggle('on', !!b.fav);
+    mark.setAttribute('aria-pressed', String(b.fav));
+    setTip(mark, b.fav ? '取消收藏' : '收藏攻略');
+    updateCompletionButton(pick('.finish'), b.bv);
+    const desc = pick('.details');
+    const info = series
+      ? [b.bv === now?.bv ? '当前播放' : '', kinds(b).includes('世界任务') ? '世界任务' : '']
+          .filter(Boolean)
+          .join(' · ')
+      : r.quest ||
+        [
+          b.version && !b.name.includes(b.version) ? b.version : '',
+          !b.name.includes(b.kind) && b.kind !== '其他' ? b.kind : '',
+          b.area,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+    const tagKey = [b.folder, info].join('\n');
+    if (desc.dataset.info !== tagKey) {
+      desc.dataset.info = tagKey;
+      desc.replaceChildren();
+      if (b.folder) {
+        const f = document.createElement('span');
+        f.className = 'folder';
+        f.innerHTML = icon('folder') + '<span class="trim"></span>';
+        f.lastElementChild.textContent = b.folder;
+        f.title = b.folder;
+        desc.append(f);
+      }
+      if (info) {
+        const sub = document.createElement('span');
+        sub.className = 'trim';
+        sub.textContent = info;
+        sub.title = info;
+        desc.append(sub);
+      }
+    }
+    pick('.tag').textContent = 'P' + r.p;
+    pick('.routeTitle').textContent = r.caption || r.label?.text || r.part || b.name;
+    fillProgress(card, b, r);
+    const go = pick('.go');
+    const label =
+      matching.length !== b.pages.length
+        ? matching.length + ' 个匹配'
+        : b.indexed && b.pages.length > 1
+          ? '选集 ' + b.pages.length
+          : '详情';
+    if (go.dataset.label !== label) {
+      go.dataset.label = label;
+      go.innerHTML = icon('arrow');
+      go.prepend(label);
+    }
+    setTip(go, b.indexed ? '查看所有分 P' : '查看已记录的分 P');
+  }
+  function makeRoute(cid) {
+    const wrap = document.createElement('div');
+    wrap.className = 'routeBox';
+    wrap.dataset.id = cid;
+    wrap.innerHTML =
+      '<button class="routeBtn"><span class="tag"></span><div class="body"><b class="trim"></b><small class="trim"></small><div class="meta"><span class="track"><i class="fill"></i></span><span class="duration"></span><time></time></div></div><span class="resume">' +
+      icon('play') +
+      '</span></button><div class="extra"></div>';
+    return wrap;
+  }
+  function fillRoute(card, b, r) {
+    const pick = (q) => card.querySelector(q);
+    pick('.tag').textContent = 'P' + r.p;
+    pick('.tag').classList.toggle('seen', !!r.stamp);
+    pick('b').textContent = r.caption || r.label?.text || r.part || b.name;
+    pick('small').textContent = r.quest || r.label?.description || '';
+    pick('small').hidden = !pick('small').textContent;
+    const current = r.cid === now?.cid && b.bv === now?.bv;
+    pick('.duration').textContent = r.stamp ? clock(r.sec) + ' / ' + clock(r.len) : '未看 · ' + clock(r.len);
+    pick('.track').hidden = !r.stamp;
+    pick('.fill').style.width = progress(r);
+    pick('time').textContent = current
+      ? '当前分 P'
+      : String(r.stamp || '').replace(new Date().getFullYear() + '-', '');
+    const go = pick('.routeBtn');
+    go.onclick = () => jump(b, r);
+    setTip(go, (r.stamp ? '继续播放' : '从头播放') + ' P' + r.p + ' · ' + r.part);
+    const extra = pick('.extra');
+    const id = String(r.anchor) + '_' + r.pinned + '_' + (r.sec > 2);
+    if (extra.dataset.state !== id) {
+      extra.dataset.state = id;
+      extra.replaceChildren();
+      if (r.anchor != null) {
+        const link = mini('flat saved', 'pin', '跳转到定位点', () => jump(b, r, 'anchor'));
+        link.append((r.pinned ? '定位点 ' : '上次位置 ') + clock(r.anchor));
+        extra.append(link);
+      }
+      if (r.sec > 2) {
+        const start = mini('flat', 'rewind', '从头播放', () => jump(b, r, 'begin'));
+        start.append('从头播放');
+        extra.append(start);
+      }
+      extra.hidden = !extra.children.length;
+    }
+  }
+  function draw() {
+    if (panel.hidden || !dirty) return;
+    const local = scope();
+    if (detail && !local.some((b) => b.bv === detail)) {
+      input.value = homeQuery;
+      detail = '';
+      el('#clear').hidden = !input.value;
+    }
+    if (series && !local.some((b) => b.seriesKey === series.key)) {
+      input.value = series.query;
+      series = null;
+      detail = '';
+      el('#clear').hidden = !input.value;
+    }
+    if (editing && !local.some((b) => b.bv === editing)) editing = '';
+    const book = byId(detail);
+    const editMode = !!editing;
+    el('#back').hidden = !detail && !series && !editMode && !completedView;
+    el('#head strong').textContent = editMode
+      ? '编辑攻略'
+      : book
+        ? book.name
+        : series
+          ? series.title
+          : completedView
+            ? '已完成'
+            : '影月月攻略';
+    el('#head strong').title = book?.title || '';
+    el('#save').hidden = editMode;
+    const completed = el('#completed'),
+      totalDone = rows.filter((b) => b.completed).length;
+    completed.hidden = editMode || !!detail || !!series || completedView;
+    completed.querySelector('b').textContent = totalDone || '';
+    setTip(completed, '查看已完成的攻略 · ' + totalDone + ' 份');
+    const groupBtn = el('#finishGroup');
+    groupBtn.hidden = editMode || (!detail && !series) || (!!series && !detail && !!input.value);
+    if (!groupBtn.hidden)
+      updateCompletionButton(
+        groupBtn,
+        detail || series.key,
+        detail ? 0 : local.filter((b) => b.seriesKey === series.key).length,
+      );
+    el('#now').hidden = editMode || !!detail || !!series || completedView || !now;
+    el('#activeDone').hidden = !byId(now?.bv)?.completed;
+    el('#tools').hidden = el('.label').hidden = list.hidden = editMode;
+    el('#favorite').hidden = el('#filter').hidden = !!detail || !!series;
+    el('#editForm').hidden = !editMode;
+    if (editMode) {
+      dirty = false;
+      return;
+    }
+    input.placeholder = book
+      ? '输入路线、P3、#12 或神瞳10'
+      : series
+        ? '在本版本内搜任务、章节或分 P'
+        : completedView
+          ? '搜索已完成的攻略'
+          : '搜攻略、区域、P 序号或神瞳编号';
+    const hits = [];
+    for (const b of rows) {
+      const m = matches(b);
+      if (m.length) hits.push({ b, m });
+    }
+    if (completedView && !book && !series) hits.sort((x, y) => y.b.completedAt - x.b.completedAt);
+    const byVersion = !book && !series && filters.kind === '开图主线';
+    const items = book ? hits[0]?.m || [] : series ? hits : overview(hits);
+    if (byVersion) items.sort((x, y) => y.b.versionOrder - x.b.versionOrder);
+    if (series && !book)
+      items.sort((x, y) => x.b.chapterOrder - y.b.chapterOrder || x.b.partOrder - y.b.partOrder);
+    const selected = [
+      ...Object.values(filters)
+        .filter(Boolean)
+        .map((x) => (x === '_none_' ? '未分组' : x)),
+      onlyStar ? '收藏' : '',
+    ].filter(Boolean);
+    el('#filter').classList.toggle('active', Object.values(filters).some(Boolean));
+    el('#count').textContent = book
+      ? input.value
+        ? '匹配 ' + items.length + ' 个分 P'
+        : book.indexed
+          ? '已记录 ' + book.count + ' / ' + book.pages.length + ' 个分 P'
+          : '已记录 ' + book.count + ' 个分 P'
+      : series
+        ? (input.value ? '匹配 ' : completedView ? '已完成 ' : '已收录 ') + items.length + ' 集'
+        : (byVersion
+            ? '按版本'
+            : input.value
+              ? '搜索结果'
+              : onlyStar
+                ? '我的收藏'
+                : completedView
+                  ? '最近完成'
+                  : '最近观看') +
+          ' · ' +
+          items.length;
+    el('#applied').textContent = book
+      ? book.indexed
+        ? ''
+        : '播放该视频可补全选集'
+      : series
+        ? '按章节排列'
+        : selected.join(' · ');
+    el('#reset').hidden = !!book || !!series || (!selected.length && !input.value);
+    const old = new Map();
+    const keyOf = (x) => (book ? x.cid : x.id || x.b.bv);
+    const wanted = new Set(items.map(keyOf));
+    for (const child of Array.from(list.children)) {
+      if (!wanted.has(child.dataset.id)) child.remove();
+      else old.set(child.dataset.id, child);
+    }
+    if (!items.length) {
+      const empty = document.createElement('div');
+      empty.id = 'empty';
+      empty.innerHTML = icon(rows.length ? 'search' : 'book');
+      empty.append(
+        !local.length && completedView
+          ? '还没有已完成的攻略。点击攻略右侧的勾即可归档。'
+          : !rows.length
+            ? '播放你的影月月的视频后，攻略会自动出现在这里'
+            : !local.length
+              ? '攻略都已完成，点上方「已完成」可查看或恢复。'
+              : book
+                ? '没有匹配的分 P'
+                : onlyStar
+                  ? '暂无匹配的收藏，点击星标收藏攻略'
+                  : '没有匹配的攻略，试着换个关键词或重置筛选',
+      );
+      list.append(empty);
+    }
+    items.forEach((x, i) => {
+      const id = keyOf(x);
+      const node = old.get(id) || (book ? makeRoute(id) : makeCard(id, !!x.id));
+      if (list.children[i] !== node) list.insertBefore(node, list.children[i] || null);
+      if (book) fillRoute(node, book, x);
+      else if (x.id) fillSeries(node, x);
+      else fillCard(node, x.b, x.m);
+    });
+    const view = [completedView, series?.key, detail, onlyStar, ...Object.values(filters)].join('|');
+    if (lastView && lastView !== view)
+      subtle(list, [
+        { opacity: 0.66, transform: 'translateY(4px)' },
+        { opacity: 1, transform: 'translateY(0)' },
+      ]);
+    lastView = view;
+    dirty = false;
+  }
+  function receive(data) {
+    if (!data) return;
+    let previous = data.reset ? new Map() : new Map(rows.map((b) => [b.bv, b]));
+    const adjusted =
+      !panel.hidden &&
+      !data.reset &&
+      data.list?.some((b) => previous.has(b.bv) && !!previous.get(b.bv).completed !== !!b.completed);
+    const prior = adjusted
+      ? new Map(Array.from(list.children, (n) => [n.dataset.id, n.getBoundingClientRect().top]))
+      : null;
+    for (const b of data.list || []) previous.set(b.bv, b);
+    rows = data.order.map((bv) => previous.get(bv)).filter(Boolean);
+    dirty = true;
+    const filterKey = JSON.stringify(rows.map((b) => [b.game, kinds(b), b.version, b.folder, !!b.completed]));
+    if (filterKey !== el('#filters').dataset.key) {
+      el('#filters').dataset.key = filterKey;
+      refreshFilters();
+    }
+    draw();
+    if (prior) {
+      for (const n of list.children) {
+        const pos = prior.get(n.dataset.id);
+        if (pos == null)
+          subtle(
+            n,
+            [
+              { transform: 'translateY(4px)', opacity: 0.35 },
+              { transform: 'translateY(0)', opacity: 1 },
+            ],
+            165,
+          );
+        else {
+          const delta = Math.max(-12, Math.min(12, pos - n.getBoundingClientRect().top));
+          if (Math.abs(delta) > 1)
+            subtle(n, [{ transform: 'translateY(' + delta + 'px)' }, { transform: 'translateY(0)' }], 155);
+        }
+      }
+      subtle(
+        el('#completed'),
+        [{ transform: 'scale(.97)' }, { transform: 'scale(1.035)' }, { transform: 'scale(1)' }],
+        195,
+      );
+    }
+  }
+  el('#back').onclick = back;
+  el('#completed').onclick = () => changeScope(true);
+  el('#filter').onclick = () => showFilters(el('#filters').hidden);
+  el('#favorite').onclick = () => {
+    onlyStar = !onlyStar;
+    setFavorite();
+    redraw(true);
+  };
+  el('#reset').onclick = reset;
+  el('#commit').onclick = apply;
+  el('#restoreName').onclick = () => {
+    el('#alias').value = '';
+    el('#alias').focus();
+  };
+  setFavorite();
+  function getRoutes() {
+    if (!now?.visible) return null;
+    const a = document
+      .querySelector('#app')
+      ?.__vue_app__?.config?.globalProperties?.$pinia?._s?.get('usePlayerStore')?.videoData?.View;
+    if (!a || String(a.owner?.mid) !== '431073645' || a.bvid !== now.bv || !Array.isArray(a.pages))
+      return null;
+    const stamp =
+      now.bv + '_' + a.pages.length + '_' + a.pages[0]?.cid + '_' + a.pages[a.pages.length - 1]?.cid;
+    if (lastRoutes === stamp && Date.now() - lastRoutesAt < 90000) return null;
+    lastRoutes = stamp;
+    lastRoutesAt = Date.now();
+    return a.pages
+      .slice(0, 5000)
+      .map((p) => ({
+        cid: String(p.cid),
+        part: String(p.part || ''),
+        p: Number(p.page),
+        len: Number(p.duration),
+      }));
+  }
+  const poke = () => {
+    touch = Date.now();
+    host.classList.remove('hiddenbar');
+  };
+  function dismiss() {
+    panel.hidden = true;
+    live.setAttribute('aria-expanded', 'false');
+    editing = '';
+    el('#filters').hidden = true;
+    el('#filter').setAttribute('aria-pressed', 'false');
+    el('#msg').textContent = '';
+    if (detail) {
+      detail = '';
+      input.value = homeQuery;
+      el('#clear').hidden = !input.value;
+    }
+    if (series) {
+      input.value = series.query;
+      series = null;
+      el('#clear').hidden = !input.value;
+    }
+    if (completedView) changeScope(false);
+    root.activeElement?.blur();
+    poke();
+  }
+  function position() {
+    if (panel.hidden) return;
+    const bar = el('#bar').getBoundingClientRect();
+    panel.style.top = Math.round(Math.max(0, bar.bottom + 10)) + 'px';
+    panel.style.right =
+      Math.round(Math.max(10, Math.min(innerWidth - panel.offsetWidth - 10, innerWidth - bar.right + 3))) +
+      'px';
+  }
+  live.onclick = () => {
+    if (!panel.hidden) {
+      dismiss();
+      return;
+    }
+    poke();
+    panel.hidden = false;
+    live.setAttribute('aria-expanded', 'true');
+    dirty = true;
+    draw();
+    position();
+    input.focus({ preventScroll: true });
+  };
+  el('#close').onclick = dismiss;
+  input.oninput = () => {
+    el('#clear').hidden = !input.value;
+    dirty = true;
+    draw();
+    list.scrollTop = 0;
+  };
+  el('#clear').onclick = () => {
+    input.value = '';
+    input.oninput();
+    input.focus();
+  };
+  el('#main').onclick = el('#one').onclick = () => {
+    queue('main');
+    dismiss();
+  };
+  el('#second').onclick = el('#two').onclick = () => {
+    queue('second');
+    dismiss();
+  };
+  el('#save').onclick = () => queue('save');
+  const outside = (e) => {
+    if (!panel.hidden && !e.composedPath().includes(host)) dismiss();
+  };
+  const escape = (e) => {
+    if (panel.hidden) return;
+    const ours = e.composedPath().includes(host);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      back();
+      return;
+    }
+    if (!ours) return;
+    if (e.key === 'Enter' && !e.isComposing) {
+      if (root.activeElement === input) {
+        e.preventDefault();
+        el(detail ? '.routeBtn' : '.summary')?.click();
+      } else if (editing && root.activeElement?.tagName === 'INPUT') {
+        e.preventDefault();
+        apply();
+      }
+    }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !editing && !e.isComposing) {
+      const a = [...root.querySelectorAll(detail ? '.routeBtn' : '.summary')];
+      const at = a.indexOf(root.activeElement);
+      if (!a.length || (at < 0 && root.activeElement !== input)) return;
+      e.preventDefault();
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      if (at + step < 0) input.focus();
+      else a[Math.min(a.length - 1, at + step)].focus();
+    }
+  };
+  for (const evt of [
+    'keydown',
+    'keyup',
+    'keypress',
+    'mousedown',
+    'mouseup',
+    'click',
+    'dblclick',
+    'wheel',
+    'contextmenu',
+  ])
+    host.addEventListener(evt, (e) => e.stopPropagation());
+  function layout() {
+    if (disposed) return;
+    const full = document.fullscreenElement;
+    const right = document.querySelector('.app_player--header-right');
+    const dest = full || right;
+    if (!dest) {
+      host.remove();
+      return;
+    }
+    if (host.parentElement !== dest || (!full && dest.firstElementChild !== host)) {
+      if (full) dest.appendChild(host);
+      else dest.prepend(host);
+    }
+    host.classList.toggle('full', !!full);
+    host.classList.toggle('dark', document.documentElement.classList.contains('bili_dark'));
+    const left = right?.parentElement?.querySelector('.app_player--header-left');
+    const gap = full
+      ? 1000
+      : innerWidth - (left?.offsetWidth || 0) - (right.offsetWidth - host.offsetWidth) - 24;
+    const small = !full && gap < (sound?.visible ? 207 : 164);
+    host.classList.toggle('shortAudio', !full && gap < 280);
+    host.classList.toggle('compact', small);
+    host.hidden = innerWidth < 340 || innerHeight < 260 || gap < 49;
+    if (host.hidden && !panel.hidden) dismiss();
+    host.classList.toggle(
+      'hiddenbar',
+      !!full && panel.hidden && !host.matches(':hover') && Date.now() - touch > 2600,
+    );
+    position();
+  }
+  const fullChanged = () => {
+    poke();
+    layout();
+  };
+  const blur = () => {
+    if (root.activeElement) root.activeElement.blur();
+  };
+  window.addEventListener('blur', blur);
+  document.addEventListener('pointermove', poke, true);
+  document.addEventListener('pointerdown', outside, true);
+  document.addEventListener('fullscreenchange', fullChanged);
+  window.addEventListener('resize', layout);
+  window.addEventListener('keydown', escape, true);
+  const timer = setInterval(() => {
+    if (Date.now() - seen > 15000) api.remove();
+    else layout();
+  }, 600);
+  const api = {
+    remove() {
+      disposed = true;
+      window.removeEventListener('blur', blur);
+      clearInterval(timer);
+      clearTimeout(notifyTimer);
+      document.removeEventListener('pointermove', poke, true);
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('fullscreenchange', fullChanged);
+      window.removeEventListener('resize', layout);
+      window.removeEventListener('keydown', escape, true);
+      host.remove();
+      delete window[key];
+    },
+    poll(probe = false) {
+      seen = Date.now();
+      layout();
+      now = read();
+      const own = now?.owner === '431073645';
+      live.classList.toggle('tracking', own);
+      live.dataset.tip = own ? '影月月攻略 · P' + now.p + ' · ' + clock(now.sec) : '影月月攻略进度';
+      el('#now').hidden = !own || !!detail || !!series || !!editing || completedView;
+      el('#save').disabled = !own;
+      el('#activeDone').hidden = !byId(now?.bv)?.completed;
+      if (own) {
+        el('#current').textContent = byId(now.bv)?.name || now.title.split('/')[0];
+        el('#current').title = now.title;
+      }
+      if (own) {
+        const active = byId(now.bv)?.pages.find((r) => r.cid === now.cid);
+        el('#number').textContent = 'P' + now.p;
+        el('#part').textContent = active?.caption || active?.label?.text || now.part;
+        el('#part').title = now.part;
+        el('#time').textContent = clock(now.sec) + ' / ' + clock(now.len);
+        el('#now .fill').style.width = progress(now);
+      }
+      draw();
+      return {
+        now,
+        ended: !!video()?.ended,
+        action: probe ? null : commands.shift(),
+        routes: probe ? null : getRoutes(),
+        showing: !panel.hidden,
+        full: !!document.fullscreenElement,
+      };
+    },
+    update(data, second, message, badge, undo) {
+      if (badge !== undefined) setSound(badge);
+      receive(data);
+      el('#second').disabled = el('#two').disabled = !second;
+      if (message) notify(message, undo ? 5000 : 2100, undo || '');
+      return true;
+    },
+    seek(bv, cid, seconds) {
+      const n = read();
+      if (n?.bv !== bv || n.cid !== cid || n.owner !== '431073645') return false;
+      const v = video();
+      v.currentTime = Math.min(seconds, Math.max(0, v.duration - 0.3));
+      v.play().catch(() => {});
+      return true;
+    },
+    exitVideo() {
+      if (!document.fullscreenElement) return true;
+      document.exitFullscreen().catch(() => {});
+      return true;
+    },
+  };
+
+  installCues(root, api);
+  window[key] = api;
+  layout();
+  return 'ready';
+})();

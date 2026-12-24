@@ -1,0 +1,42 @@
+<Project ToolsVersion="Current" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <ProjectGuid>{235C3F50-6C93-41B0-BA15-B58C0F35E9DB}</ProjectGuid>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>游戏B站遥控器</AssemblyName>
+    <RootNamespace>BiliGameRemote</RootNamespace>
+    <ApplicationIcon>remote.ico</ApplicationIcon>
+    <ApplicationManifest>remote.manifest</ApplicationManifest>
+    <OutputPath>..\artifacts\$(Configuration)\</OutputPath>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <WindowsKitsRoot Condition="'$(WindowsKitsRoot)' == ''">$(MSBuildProgramFiles32)\Windows Kits\10</WindowsKitsRoot>
+    <WindowsMetadata Condition="'$(WindowsMetadata)' == '' and '$(WindowsSDKVersion)' != ''">$(WindowsKitsRoot)\UnionMetadata\$(WindowsSDKVersion)Windows.winmd</WindowsMetadata>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Runtime" />
+    <Reference Include="System.Runtime.InteropServices.WindowsRuntime" />
+    <Reference Include="System.Runtime.WindowsRuntime">
+      <HintPath>$(WinDir)\Microsoft.NET\Framework64\v4.0.30319\System.Runtime.WindowsRuntime.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Windows">
+      <HintPath>$(WindowsMetadata)</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Compile Include="App.cs;AudioInterop.cs;Catalog.cs;Desktop.cs;GameVolume.cs;Guide.cs;PageLink.cs;PanelScripts.cs;Player.cs;Screens.cs;SoundUi.cs;Storage.cs;Properties\AssemblyInfo.cs" />
+    <EmbeddedResource Include="Panel\panel.js;Panel\cues.js;Panel\cue-rules.js;Panel\panel.css">
+      <LogicalName>%(Filename)%(Extension)</LogicalName>
+      <WithCulture>false</WithCulture>
+    </EmbeddedResource>
+    <None Include="remote.manifest;remote.ico" />
+  </ItemGroup>
+  <Target Name="CheckWindowsSDK" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(WindowsMetadata)')" Text="Cannot find Windows.winmd. Install Windows 10/11 SDK and use build.ps1, or pass /p:WindowsMetadata=... to MSBuild." />
+  </Target>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

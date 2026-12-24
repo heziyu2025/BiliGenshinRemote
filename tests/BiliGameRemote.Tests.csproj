@@ -1,0 +1,22 @@
+<Project ToolsVersion="Current" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" />
+  <PropertyGroup>
+    <ProjectGuid>{894858DF-6E99-4CEE-A771-9CE74C75045C}</ProjectGuid>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>BiliGameRemote.Tests</AssemblyName>
+    <RootNamespace>BiliGameRemote.Tests</RootNamespace>
+    <OutputPath>..\artifacts\tests\$(Configuration)\</OutputPath>
+    <StartupObject>TestRunner</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\src\BiliGameRemote.csproj">
+      <Project>{235C3F50-6C93-41B0-BA15-B58C0F35E9DB}</Project>
+      <Name>BiliGameRemote</Name>
+    </ProjectReference>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Web.Extensions" />
+    <Compile Include="TestRunner.cs;ArchiveTest.cs;LibraryTests.cs;QuestTest.cs;MultiSoundTest.cs;SoundTests.cs" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

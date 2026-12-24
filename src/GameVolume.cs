@@ -1,0 +1,617 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+
+sealed class VolumeRecord
+{
+    public string key { get; set; }
+    public string instance { get; set; }
+    public float original { get; set; }
+}
+
+sealed class AudioPreference
+{
+    public string mode { get; set; } = "open";
+
+    public static bool Valid(string mode) => mode == "open" || mode == "playing" || mode == "off";
+}
+
+// Session levels are absolute scalars, independent of the system volume.
+sealed class VolumeAdjuster
+{
+    public const float Target = 0.20f;
+    readonly LocalFile journal;
+    readonly List<VolumeRecord> records;
+    readonly HashSet<string> owned = new HashSet<string>();
+    public bool Overridden { get; private set; }
+    public bool Pending => records.Count != 0;
+    public bool Active => owned.Count != 0;
+    public bool Failed { get; private set; }
+    public int LastRestore { get; private set; } = -1;
+    public int Before { get; private set; } = -1;
+    public int Level { get; private set; } = -1;
+    public bool Muted { get; private set; }
+
+    public static int Percent(float value) => (int)Math.Round(100.0 * value, MidpointRounding.AwayFromZero);
+    static bool Same(float a, float b) => Math.Abs(a - b) < 0.00005f;
+    public VolumeAdjuster(string path)
+    {
+        journal = new LocalFile(path);
+        records = journal.Read<VolumeRecord>(r => r.original > Target && r.original <= 1 && !String.IsNullOrEmpty(r.key) && !String.IsNullOrEmpty(r.instance)).GroupBy(r => r.instance).Select(g => g.First()).ToList();
+    }
+
+    public void ResetOverride()
+    {
+        Overridden = false;
+    }
+
+    void Store(VolumeRecord add)
+    {
+        // Record the original before touching Windows. A write failure leaves the mixer alone.
+        journal.Write(records.Concat(new[] { add }).ToArray());
+        records.Add(add);
+    }
+
+    void Drop(VolumeRecord record)
+    {
+        owned.Remove(record.instance);
+        if (records.Remove(record))
+            journal.Write(records.ToArray());
+    }
+
+    VolumeRecord Lookup(IGameSound channel) => records.FirstOrDefault(r => r.instance == channel.Instance && r.key == channel.Key);
+    void Restore(IGameSound channel, VolumeRecord record)
+    {
+        float value = channel.Read();
+        if (Same(value, Target))
+        {
+            channel.SetLevel(record.original);
+            value = channel.Read();
+            if (!Same(value, record.original))
+            {
+                Failed = true;
+                return;
+            }
+
+            LastRestore = Percent(value);
+        }
+        else if (owned.Contains(record.instance))
+            Overridden = true;
+        Drop(record);
+    }
+
+    public void Retire(IGameSound channel)
+    {
+        var record = Lookup(channel);
+        if (record == null)
+            return;
+        try
+        {
+            Restore(channel, record);
+        }
+        catch
+        {
+            Failed = true;
+        }
+        finally
+        {
+            owned.Remove(record.instance);
+        }
+    }
+
+    void Recover(IGameSound channel, IList<IGameSound> all)
+    {
+        if (Lookup(channel) != null)
+            return;
+        // Windows may retain the previous per-app level across a game relaunch. Only
+        // recover a unique match on the same endpoint and app, still exactly at our target.
+        var found = records.Where(x => x.key == channel.Key && !owned.Contains(x.instance)).ToArray();
+        if (found.Length != 1 || all.Count(x => x.Key == channel.Key) != 1)
+            return;
+        var record = found[0];
+        if (!Same(channel.Read(), Target))
+        {
+            Drop(record);
+            return;
+        }
+
+        record.instance = channel.Instance;
+        journal.Write(records.ToArray());
+    }
+
+    public void Step(IList<IGameSound> sessions, bool want)
+    {
+        Failed = false;
+        LastRestore = -1;
+        Before = -1;
+        Level = -1;
+        Muted = false;
+        foreach (var channel in sessions)
+        {
+            try
+            {
+                if (records.Count > 0)
+                    Recover(channel, sessions);
+                var record = Lookup(channel);
+                if (record == null)
+                    continue;
+                if (!Same(channel.Read(), Target))
+                {
+                    if (owned.Contains(record.instance))
+                        Overridden = true;
+                    Drop(record);
+                }
+            }
+            catch
+            {
+                Failed = true;
+            }
+        }
+
+        if (Overridden)
+            want = false;
+        foreach (var channel in sessions)
+        {
+            try
+            {
+                var record = Lookup(channel);
+                if (!want)
+                {
+                    if (record != null)
+                        Restore(channel, record);
+                    if (Level < 0)
+                        Level = Percent(channel.Read());
+                    continue;
+                }
+
+                float current = channel.Read();
+                bool muted = channel.Muted;
+                if (record == null && current > Target + 0.00005f && !muted)
+                {
+                    record = new VolumeRecord
+                    {
+                        key = channel.Key,
+                        instance = channel.Instance,
+                        original = current
+                    };
+                    Store(record);
+                    // The user may have moved the slider while the journal was being written.
+                    if (!Same(channel.Read(), current))
+                    {
+                        Drop(record);
+                        Overridden = true;
+                        continue;
+                    }
+
+                    channel.SetLevel(Target);
+                    current = channel.Read();
+                    if (!Same(current, Target))
+                    {
+                        Failed = true;
+                        Drop(record);
+                        continue;
+                    }
+                }
+
+                if (record != null && Same(current, Target))
+                {
+                    owned.Add(channel.Instance);
+                    Before = Percent(record.original);
+                    Level = Percent(current);
+                    Muted = muted;
+                }
+                else if (Level < 0 || Before < 0 && Muted && !muted)
+                {
+                    Level = Percent(current);
+                    Muted = muted;
+                }
+            }
+            catch
+            {
+                Failed = true;
+            }
+        }
+    }
+}
+
+// A manual override, pending volume restore or terminated process affects only one game.
+sealed class GameTrack
+{
+    public readonly string Name;
+    readonly VolumeAdjuster adjust;
+    readonly List<IGameSound> channels = new List<IGameSound>();
+    readonly Action<SoundNotice> report;
+    bool bypass;
+    int screenPid;
+    public bool Present { get; private set; }
+    public bool Pending => adjust.Pending;
+    public SoundLine Last { get; private set; }
+
+    public GameTrack(string name, string path, Action<SoundNotice> report)
+    {
+        Name = name;
+        adjust = new VolumeAdjuster(path);
+        this.report = report;
+    }
+
+    public void Reset()
+    {
+        bypass = false;
+        adjust.ResetOverride();
+    }
+
+    public void Toggle(string id)
+    {
+        if (Present && Last != null && Last.id == id && !String.IsNullOrEmpty(Last.button))
+        {
+            bypass = Last.kind == "active";
+            adjust.ResetOverride();
+        }
+    }
+
+    public void Replace(Dictionary<int, string> games, List<IGameSound> fresh, bool open, int keepPid)
+    {
+        var ids = games.Where(x => x.Value == Name).Select(x => x.Key).ToArray();
+        bool same = ids.Contains(screenPid);
+        if (!same)
+            Reset();
+        Present = open && ids.Length > 0;
+        if (Present)
+        {
+            if (!same)
+                screenPid = ids[0];
+            if (keepPid != 0 && ids.Contains(keepPid))
+                bypass = true;
+        }
+
+        foreach (var old in channels)
+        {
+            if (!fresh.Any(c => c.Instance == old.Instance && ids.Contains(c.Pid)))
+                adjust.Retire(old);
+            old.Dispose();
+        }
+
+        channels.Clear();
+        channels.AddRange(fresh.Where(c => ids.Contains(c.Pid)));
+    }
+
+    public void Release()
+    {
+        foreach (var ch in channels)
+        {
+            adjust.Retire(ch);
+            ch.Dispose();
+        }
+
+        channels.Clear();
+        Present = false;
+        Reset();
+    }
+
+    void Note(string kind, string title, string detail)
+    {
+        report(new SoundNotice { Kind = kind, Title = title, Detail = detail, Game = Name, GamePid = screenPid });
+    }
+
+    SoundLine State(string kind, string text, string detail, string button = "", bool show = true)
+    {
+        var value = new SoundLine
+        {
+            game = Name,
+            kind = kind,
+            text = text,
+            detail = detail,
+            button = button,
+            visible = show
+        };
+        if (value.SameLine(Last))
+            return Last;
+        if (kind == "active" && Last?.kind != "active")
+            Note(kind, Name + "音量已降至 20%", detail);
+        else if (adjust.LastRestore >= 0 && kind != "active")
+            Note("restored", Name + "音量已恢复至 " + adjust.LastRestore + "%", "已恢复原有设置  ·  B 站音量不变");
+        else if (kind == "manual" && Last?.kind != kind)
+            Note(kind, Name + "已保留手动音量", detail);
+        else if ((kind == "kept" || kind == "error") && Last?.kind != kind)
+            Note(kind, text, detail);
+        Last = value;
+        return value;
+    }
+
+    public SoundLine Update(bool open, bool playing, string mode)
+    {
+        bool active = Present && open && mode != "off";
+        bool wanted = GameVolume.Requested(mode, active, playing, bypass);
+        adjust.Step(channels, wanted);
+        if (!active)
+            Release();
+        if (adjust.Failed)
+            return State("error", Name + "调音失败", Name + "调音失败，请检查 Windows 音量混合器");
+        if (!active)
+            return State("idle", "", "", "", false);
+        if (bypass)
+            return State("bypass", Name + "已恢复", Name + "本次不再调低  ·  B 站音量不变", "重新降低");
+        if (adjust.Overridden)
+            return State("manual", Name + "手动音量", Name + "保留手动音量  ·  B 站音量不变", "重新降低");
+        if (!wanted)
+            return State("paused", "等待播放", "攻略播放时" + Name + "将降至 20%", "", false);
+        if (channels.Count == 0)
+            return State("waiting", "等待游戏声音", Name + "暂时没有可调节的音频会话", "", false);
+        if (adjust.Active)
+            return State("active", Name + " 20%", Name + " " + adjust.Before + "% → 20%  ·  B 站音量不变", "恢复");
+        if (adjust.Muted)
+            return State("kept", Name + "已静音", "保留" + Name + "静音  ·  B 站音量不变");
+        return State("kept", Name + " " + adjust.Level + "%", Name + " " + adjust.Level + "%，保持原值  ·  B 站不变");
+    }
+
+    public void Stop(Action<string> log)
+    {
+        adjust.Step(channels, false);
+        if (adjust.LastRestore >= 0)
+            log("退出时恢复" + Name + "音量 " + adjust.LastRestore + "%");
+        Release();
+    }
+}
+
+// One device scan for all games. Only the ordinary panel owns the audio service.
+sealed class GameVolume : IDisposable
+{
+    readonly Guide guide;
+    readonly GameTrack[] tracks;
+    readonly LocalFile prefs;
+    readonly Thread thread;
+    readonly AutoResetEvent wake = new AutoResetEvent(false);
+    readonly ConcurrentQueue<string> actions = new ConcurrentQueue<string>();
+    readonly Action<string> log;
+    readonly Stopwatch time = Stopwatch.StartNew();
+    public readonly ConcurrentQueue<SoundNotice> Notices = new ConcurrentQueue<SoundNotice>();
+    volatile bool stopping;
+    string mode;
+    long nextScan, until;
+    int keepPid;
+    readonly Func<Dictionary<int, string>> gamesProvider;
+    readonly Func<HashSet<int>, List<IGameSound>> channelsProvider;
+    public GameVolume(Guide guide, Action<string> log, string folder = null, int keepPid = 0, Func<Dictionary<int, string>> gamesProvider = null, Func<HashSet<int>, List<IGameSound>> channelsProvider = null)
+    {
+        this.gamesProvider = gamesProvider ?? SessionMixer.Games;
+        this.channelsProvider = channelsProvider ?? SessionMixer.Open;
+        this.guide = guide;
+        this.log = log;
+        this.keepPid = keepPid;
+        folder = folder ?? Guide.Folder;
+        prefs = new LocalFile(Path.Combine(folder, "audio.json"));
+        mode = prefs.Read<AudioPreference>(p => AudioPreference.Valid(p.mode)).FirstOrDefault()?.mode ?? "open";
+        tracks = new[]
+        {
+            new GameTrack("原神", Path.Combine(folder, "audio-restore.json"), Report),
+            new GameTrack("星铁", Path.Combine(folder, "audio-restore-starrail.json"), Report),
+            new GameTrack("终末地", Path.Combine(folder, "audio-restore-endfield.json"), Report)
+        };
+        thread = new Thread(Run)
+        {
+            IsBackground = true,
+            Name = "游戏音量"
+        };
+        thread.SetApartmentState(ApartmentState.MTA);
+        guide.ToggleSound = Request;
+    }
+
+    void Report(SoundNotice notice)
+    {
+        log(notice.Title + " / " + notice.Detail);
+        Notices.Enqueue(notice);
+    }
+
+    public void Start()
+    {
+        thread.Start();
+    }
+
+    public void Request(string action)
+    {
+        if (stopping)
+            return;
+        actions.Enqueue(action);
+        wake.Set();
+    }
+
+    public void Dispose()
+    {
+        if (stopping)
+            return;
+        guide.ToggleSound = null;
+        stopping = true;
+        wake.Set();
+        if (thread.IsAlive)
+            thread.Join(2200);
+    }
+
+    static bool PlayerMinimized(Entry page)
+    {
+        bool found = false;
+        Native.EnumWindows((h, d) =>
+        {
+            if (Native.IsWindowVisible(h) && Native.IsIconic(h) && Native.TextOf(h, true) == "Chrome_WidgetWin_1" && Native.TextOf(h).Contains(page.title ?? "") && Player.IsBili(h))
+            {
+                found = true;
+                return false;
+            }
+
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+
+    public static bool Eligible(Entry page, bool online, int age)
+    {
+        return online && age >= 0 && age < 4200 && page != null && page.Valid;
+    }
+
+    public static bool Requested(string setting, bool open, bool playing, bool skip)
+    {
+        return open && !skip && (setting == "open" || setting == "playing" && playing);
+    }
+
+    void ProcessActions()
+    {
+        string action;
+        while (actions.TryDequeue(out action))
+        {
+            if (AudioPreference.Valid(action))
+            {
+                prefs.Write(new[] { new AudioPreference { mode = action } });
+                mode = action;
+                if (mode == "off")
+                    foreach (var track in tracks)
+                        track.Reset();
+            }
+            else if (mode != "off")
+            {
+                foreach (var track in tracks)
+                    track.Toggle(action);
+            }
+
+            nextScan = 0;
+        }
+    }
+
+    void Scan(bool open)
+    {
+        var games = gamesProvider();
+        var pids = new HashSet<int>(games.Keys);
+        var fresh = pids.Count > 0 ? channelsProvider(pids) : new List<IGameSound>();
+        // A one-time transfer during an in-place update is limited to an existing game PID.
+        int hold = open && time.ElapsedMilliseconds < 10000 ? keepPid : 0;
+        if (open)
+            keepPid = 0;
+        foreach (var track in tracks)
+            track.Replace(games, fresh, open, hold);
+    }
+
+    static SoundBadge Badge(string kind, string text, string detail, string mode)
+    {
+        return new SoundBadge
+        {
+            kind = kind,
+            text = text,
+            detail = detail,
+            mode = mode,
+            button = ""
+        };
+    }
+
+    public static SoundBadge Combine(SoundLine[] states, string mode, bool open)
+    {
+        var shown = states.Where(s => s.visible).ToArray();
+        if (shown.Length == 0)
+        {
+            if (mode == "off")
+                return Badge("off", "降音已关", "未自动调节游戏音量", mode);
+            if (states.Any(s => s.kind == "paused"))
+                return Badge("paused", "等待播放", "播放影月月攻略时游戏降至 20%", mode);
+            if (states.Any(s => s.kind == "waiting"))
+                return Badge("waiting", "等待游戏声音", "等待游戏音频会话", mode);
+            return Badge("idle", "自动降音", open ? "等待原神、星铁或终末地启动" : "等待游戏和影月月攻略同时打开", mode);
+        }
+
+        var first = shown[0];
+        if (shown.Length == 1)
+            return new SoundBadge
+            {
+                game = first.game,
+                kind = first.kind,
+                text = first.text,
+                detail = first.detail,
+                button = first.button,
+                mode = mode,
+                visible = true,
+                games = shown
+            };
+        int count = shown.Count(x => x.kind == "active");
+        bool error = shown.Any(x => x.kind == "error");
+        return new SoundBadge
+        {
+            kind = error ? "error" : count > 0 ? "active" : "kept",
+            text = error ? "调音异常" : count > 0 ? count + " 款 20%" : "游戏音量",
+            detail = String.Join("  ·  ", shown.Select(s => s.text)) + "  ·  B 站音量不变",
+            mode = mode,
+            button = "查看",
+            visible = true,
+            games = shown
+        };
+    }
+
+    void Publish(SoundBadge badge)
+    {
+        if (!badge.Same(guide.Sound))
+            guide.Sound = badge;
+    }
+
+    void Update()
+    {
+        ProcessActions();
+        long ms = time.ElapsedMilliseconds;
+        var page = guide.OpenGuide;
+        bool current = Eligible(page, guide.Online, unchecked(Environment.TickCount - guide.GuideTick));
+        if (current && !page.visible)
+            current = PlayerMinimized(page);
+        if (current)
+            until = ms + 1150;
+        bool open = current || ms < until;
+        bool enabled = open && mode != "off";
+        if ((enabled || tracks.Any(t => t.Pending)) && ms >= nextScan)
+        {
+            nextScan = ms + (tracks.Any(t => t.Present) ? 1500 : 1000);
+            Scan(enabled);
+        }
+
+        bool playing = current && !page.paused && !guide.Ended;
+        var states = tracks.Select(t => t.Update(open, playing, mode)).ToArray();
+        if (!enabled && !tracks.Any(t => t.Pending))
+            nextScan = 0;
+        Publish(Combine(states, mode, open));
+    }
+
+    void Run()
+    {
+        try
+        {
+            while (!stopping)
+            {
+                try
+                {
+                    Update();
+                }
+                catch (Exception e)
+                {
+                    log("音量检查失败 " + e.GetType().Name);
+                    foreach (var track in tracks)
+                        track.Stop(log);
+                    var error = Badge("error", "游戏音量检查失败", "请检查音频设备和 Windows 音量混合器", mode);
+                    error.visible = true;
+                    if (guide.Sound?.kind != "error")
+                        Report(new SoundNotice { Title = error.text, Detail = error.detail, Game = "", Kind = "error" });
+                    Publish(error);
+                    nextScan = time.ElapsedMilliseconds + 2000;
+                }
+
+                wake.WaitOne(guide.Sound?.kind == "error" ? 2400 : 330);
+            }
+        }
+        finally
+        {
+            foreach (var track in tracks)
+                track.Stop(log);
+        }
+    }
+}
+
+sealed class SoundNotice
+{
+    public int GamePid;
+    public string Game, Kind, Title, Detail;
+}
