@@ -98,23 +98,6 @@ static class SessionMixer
             Marshal.ReleaseComObject(value);
     }
 
-    public static string GameName(string processName)
-    {
-        switch ((processName ?? "").ToLowerInvariant())
-        {
-            case "yuanshen":
-            case "genshinimpact":
-                return "原神";
-            case "starrail":
-                return "星铁";
-            case "endfield":
-                return "终末地";
-            default:
-                return null;
-        }
-    }
-
-    public static bool IsGame(string name) => GameName(name) != null;
     static readonly int login = Login();
     static int Login()
     {
@@ -127,7 +110,7 @@ static class SessionMixer
         try
         {
             using (var p = Process.GetProcessById(pid))
-                return p.SessionId == login && IsGame(p.ProcessName);
+                return p.SessionId == login && GameRegistry.Identify(p) != null;
         }
         catch
         {
@@ -143,7 +126,7 @@ static class SessionMixer
             {
                 try
                 {
-                    string game = GameName(p.ProcessName);
+                    string game = GameRegistry.Identify(p)?.Badge;
                     if (game != null && p.SessionId == login)
                         ids[p.Id] = game;
                 }

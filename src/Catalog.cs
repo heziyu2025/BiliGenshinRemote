@@ -202,9 +202,10 @@ class Book
     public static Book Identify(string raw)
     {
         string title = (raw ?? "").Trim().Replace("〖", "【").Replace("〗", "】").Replace("（", "(").Replace("）", ")");
-        string game = Has(title, @"星穹铁道|星铁|崩铁") ? "星穹铁道" : Has(title, "终末地") ? "终末地" : Has(title, "绝区零") ? "绝区零" : Has(title, "原神|提瓦特|神瞳") ? "原神" : Has(title, "鸣潮") ? "鸣潮" : Has(title, "崩坏3") ? "崩坏3" : "其他";
         var head = Regex.Match(title, @"^[【\[]([^】\]]+)[】\]]");
-        string tag = Clean(Regex.Replace(head.Groups[1].Value, @"^(?:原神|崩坏[:：]?星穹铁道|星穹铁道|星铁|崩铁|绝区零|明日方舟[:：]?终末地|终末地|鸣潮|崩坏3)", ""));
+        string rawTag;
+        string game = GameRegistry.GuideName(title, head.Groups[1].Value, out rawTag);
+        string tag = Clean(rawTag);
         string body = title.Substring(head.Length);
         string first = Clean(Regex.Replace(body, @"\((?:[^()]|\([^()]*\))*\)", m => Has(m.Value, "成就|宝箱|完结|已更新|摩拉|合集|共[0-9]|神瞳|持续更新") ? "" : m.Value).Split('/', '／', '|', '丨')[0]);
         var ver = Quest.Version(title);

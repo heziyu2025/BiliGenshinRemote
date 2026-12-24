@@ -591,7 +591,9 @@ partial class Remote
                 StartKeys();
         };
         tips.SetToolTip(perm, "热键需要管理员权限。如果未授权，可单击重试。");
-        tips.SetToolTip(status, "支持原神、崩坏：星穹铁道、明日方舟：终末地。切出游戏即释放快捷键。");
+        status.Cursor = Cursors.Hand;
+        status.Click += (s, e) => ShowGames();
+        tips.SetToolTip(status, "点击查看支持的 " + GameRegistry.All.Length + " 款游戏和进程名。切出游戏即释放快捷键。");
         KeyPreview = true;
         KeyDown += (s, e) =>
         {

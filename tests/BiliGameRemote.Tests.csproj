@@ -16,7 +16,7 @@
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Web.Extensions" />
-    <Compile Include="TestRunner.cs;ArchiveTest.cs;LibraryTests.cs;QuestTest.cs;MultiSoundTest.cs;SoundTests.cs" />
+    <Compile Include="TestRunner.cs;ArchiveTest.cs;GameTests.cs;LibraryTests.cs;QuestTest.cs;MultiSoundTest.cs;SoundTests.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

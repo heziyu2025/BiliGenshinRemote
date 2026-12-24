@@ -226,7 +226,7 @@ header svg,
 }
 @media (max-height: 540px) {
   #soundLine {
-    max-height: none;
+    max-height: min(96px, 30vh);
     gap: 2px;
     margin-bottom: 5px;
   }

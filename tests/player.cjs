@@ -453,7 +453,16 @@ async function archiveui(page, errors) {
   assert.equal(await loc('.volumeRow').count(), 3);
   await command('#undoCompletion', 'undoCompletion', 'small');
   assert.deepEqual(errors, []);
-  console.log('PASS undo remains clickable with all three game badges on a small screen');
+    console.log('PASS undo remains clickable with all three game badges on a small screen');
+    const many = { ...multi, games: Array.from({ length: 28 }, (_, i) => ({
+      ...multi.games[1], game: '测试' + i, id: '测试' + i + '|active', detail: '测试' + i + ' 60% → 20%'
+    })) };
+    await page.evaluate((m) => window.__yyGuideRemote2.update(null, true, '', m), many);
+    assert.equal(await loc('.volumeRow').count(), 28);
+    assert(await loc('#soundLine').evaluate(el => el.scrollHeight > el.clientHeight), 'volume rows scroll');
+    await command('.volumeRow:last-child button', 'sound', '测试27|active');
+    assert.deepEqual(errors, []);
+    console.log('PASS small panel with 28 volume rows, last game restore');
 }
 async function cuemedia(page, errors) {
   await page.route('https://api.bilibili.com/x/player/**', async (r) => {

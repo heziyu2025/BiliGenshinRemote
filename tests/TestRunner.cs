@@ -80,6 +80,7 @@ internal static class TestRunner
             Environment.CurrentDirectory = temp;
             WriteExamples();
             VerifyConnectionPolicy();
+            GameTests.Run();
             LibraryTests.Run();
             QuestTest.Run();
             ArchiveTest.Run();

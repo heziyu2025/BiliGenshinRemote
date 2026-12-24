@@ -385,12 +385,8 @@ sealed class GameVolume : IDisposable
         folder = folder ?? Guide.Folder;
         prefs = new LocalFile(Path.Combine(folder, "audio.json"));
         mode = prefs.Read<AudioPreference>(p => AudioPreference.Valid(p.mode)).FirstOrDefault()?.mode ?? "open";
-        tracks = new[]
-        {
-            new GameTrack("原神", Path.Combine(folder, "audio-restore.json"), Report),
-            new GameTrack("星铁", Path.Combine(folder, "audio-restore-starrail.json"), Report),
-            new GameTrack("终末地", Path.Combine(folder, "audio-restore-endfield.json"), Report)
-        };
+        tracks = GameRegistry.All.Select(game =>
+            new GameTrack(game.Badge, Path.Combine(folder, game.Journal), Report)).ToArray();
         thread = new Thread(Run)
         {
             IsBackground = true,
@@ -515,7 +511,7 @@ sealed class GameVolume : IDisposable
                 return Badge("paused", "等待播放", "播放影月月攻略时游戏降至 20%", mode);
             if (states.Any(s => s.kind == "waiting"))
                 return Badge("waiting", "等待游戏声音", "等待游戏音频会话", mode);
-            return Badge("idle", "自动降音", open ? "等待原神、星铁或终末地启动" : "等待游戏和影月月攻略同时打开", mode);
+            return Badge("idle", "自动降音", open ? "等待支持的游戏启动" : "等待游戏和影月月攻略同时打开", mode);
         }
 
         var first = shown[0];

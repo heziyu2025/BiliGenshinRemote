@@ -69,7 +69,7 @@ sealed class SoundToast : Form
             using (var game = Process.GetProcessById(pid))
             {
                 var h = game.MainWindowHandle;
-                if (SessionMixer.IsGame(game.ProcessName) && h != IntPtr.Zero)
+                if (h != IntPtr.Zero && GameRegistry.Identify(game, h) != null)
                     return Screen.FromHandle(h);
             }
         }
@@ -157,7 +157,7 @@ partial class Remote
     readonly ToolStripMenuItem volumeItem = new ToolStripMenuItem("游戏自动降音 · 20%");
     void SetupVolumeButton()
     {
-        volumeButton = ActionIcon("volume", "游戏降音", "原神、星铁、终末地音量设置", 314, 15, 91, 32, () =>
+        volumeButton = ActionIcon("volume", "游戏降音", "设置游戏自动降音和单独恢复", 314, 15, 91, 32, () =>
         {
             FillAudioChoices(volumeChoices.Items);
             volumeChoices.Show(volumeButton, new Point(0, volumeButton.Height));
@@ -184,7 +184,7 @@ partial class Remote
                 badge
             };
         if (games.Length == 0)
-            list.Add(new ToolStripMenuItem(badge?.detail ?? "原神、星铁、终末地  ·  B 站音量不变") { Enabled = false });
+            list.Add(new ToolStripMenuItem(badge?.detail ?? "游戏音量上限 20%  ·  B 站音量不变") { Enabled = false });
         foreach (var row in games)
         {
             list.Add(new ToolStripMenuItem(row.detail) { Enabled = false });
@@ -243,7 +243,7 @@ partial class Remote
         {
             lastBadge = badge;
             bool on = badge.kind == "active", error = badge.kind == "error";
-            volumeButton.Text = on ? badge.text : error ? "降音异常" : badge.kind == "off" ? "降音已关" : badge.kind == "bypass" ? "本次恢复" : badge.kind == "manual" ? "手动音量" : badge.kind == "kept" ? "游戏音量" : "游戏降音";
+            volumeButton.Text = on ? (badge.game?.Length > 3 ? "已降至 20%" : badge.text) : error ? "降音异常" : badge.kind == "off" ? "降音已关" : badge.kind == "bypass" ? "本次恢复" : badge.kind == "manual" ? "手动音量" : badge.kind == "kept" ? "游戏音量" : "游戏降音";
             volumeButton.BackColor = on ? Color.FromArgb(255, 220, 133) : error ? Art.Soft : Art.Paper;
             volumeButton.ForeColor = on ? Color.FromArgb(89, 51, 4) : error ? Art.Pink : Art.Gray;
             volumeButton.AccessibleName = badge.detail + "，点击设置游戏降音";

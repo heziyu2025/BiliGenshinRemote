@@ -64,35 +64,22 @@ static class Native
     {
         if (h == IntPtr.Zero || IsIconic(h))
             return null;
-        string name = Owner(h);
-        switch (name.ToLowerInvariant())
+        int pid;
+        GetWindowThreadProcessId(h, out pid);
+        if (pid <= 0)
+            return null;
+        try
         {
-            case "yuanshen":
-            case "genshinimpact":
-                return "原神";
-            case "starrail":
-                return "崩坏：星穹铁道";
-            case "endfield":
-                return "明日方舟：终末地";
+            using (var p = Process.GetProcessById(pid))
+                return GameRegistry.Identify(p, h)?.Name;
         }
-
-        if (name == "" && TextOf(h, true) == "UnityWndClass")
+        catch (System.ComponentModel.Win32Exception)
         {
-            switch (TextOf(h).Trim().Replace('：', ':'))
-            {
-                case "原神":
-                case "Genshin Impact":
-                    return "原神";
-                case "崩坏:星穹铁道":
-                case "Honkai: Star Rail":
-                    return "崩坏：星穹铁道";
-                case "明日方舟:终末地":
-                case "Arknights: Endfield":
-                    return "明日方舟：终末地";
-            }
+            // Only an unreadable owner may fall back to an exact engine window title.
+            return GameRegistry.FromWindow(TextOf(h, true), TextOf(h))?.Name;
         }
-
-        return null;
+        catch (ArgumentException) { return null; }
+        catch (InvalidOperationException) { return null; }
     }
 
     internal static bool InGame() => GameName(GetForegroundWindow()) != null;

@@ -141,6 +141,7 @@ class MultiSoundTest
 
         Check(Levels(21, 63, 42), "exit restores per-game levels");
         Check(Directory.GetFiles(root, "audio-restore*.json").All(path => File.ReadAllText(path) == "[]"), "exit clears all recovery journals");
+        GameTests.Audio(g, root, WaitFor);
         Console.WriteLine("OK " + checks);
     }
 }

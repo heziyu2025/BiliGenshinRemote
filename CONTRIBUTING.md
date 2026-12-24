@@ -34,6 +34,7 @@ npm ci --prefix tests --ignore-scripts --no-audit --no-fund
 | 路径 | 职责 |
 | --- | --- |
 | `src/App.cs`、`Desktop.cs` | 进程启动、系统热键、托盘和独立面板 |
+| `src/Games.cs`、`GameList.cs` | 游戏进程、标题别名、音量恢复文件名及名单查询窗口 |
 | `src/Player.cs`、`Screens.cs` | Windows 媒体会话、窗口操作与双屏移动 |
 | `src/PageLink.cs`、`Guide.cs` | 本机连接校验、进度同步和播放页命令 |
 | `src/PanelScripts.cs`、`src/Panel/` | 内嵌界面、样式、字幕时间轴和指令判断 |

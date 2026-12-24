@@ -267,6 +267,7 @@ partial class Remote : Form
         menu.Items.Add("打开控制面板", null, (s, e) => OpenPanel());
         menu.Items.Add(enabledMenu);
         menu.Items.Add(volumeItem);
+        menu.Items.Add("支持的游戏  ·  " + GameRegistry.All.Length + " 款", null, (s, e) => ShowGames());
         menu.Items.Add(startup);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("1 号屏 · 恢复窗口", null, (s, e) => Command("main"));
@@ -392,14 +393,15 @@ partial class Remote : Form
                 }
             }
 
-            Sync((++ticks % 12 == 0 && (lastError != "" || inGame)));
+            // Shared executable names can become identifiable once the game sets its title.
+            Sync(++ticks % 12 == 0);
             if (Visible && ticks % 8 == 0)
                 RefreshPlayer();
             if (Visible && DateTime.Now > hintUntil)
                 hint.Text = defaultHint;
         };
         scan.Tick += (s, e) => PollKeys();
-        Log("2.7.1 启动 / " + (Worker ? "管理员热键" : PanelOnly ? "普通面板" : "管理员"));
+        Log(Application.ProductVersion + " 启动 / " + (Worker ? "管理员热键" : PanelOnly ? "普通面板" : "管理员"));
         Sync(true);
         tick.Start();
     }

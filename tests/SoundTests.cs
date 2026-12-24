@@ -149,7 +149,11 @@ class SoundTests
         Check(GameVolume.Eligible(dummy, true, 25) && !GameVolume.Eligible(dummy, false, 10) && !GameVolume.Eligible(dummy, true, 5000), "verified player and heartbeat");
         dummy.owner = "111";
         Check(!GameVolume.Eligible(dummy, true, 0), "reject different creator");
-        Check(SessionMixer.IsGame("YuanShen") && SessionMixer.IsGame("genshinimpact") && SessionMixer.GameName("StarRail") == "星铁" && SessionMixer.GameName("Endfield") == "终末地" && !SessionMixer.IsGame("star-rail-tools") && !SessionMixer.IsGame("PlatformProcess") && !SessionMixer.IsGame("哔哩哔哩") && !SessionMixer.IsGame("launcher"), "all 3 games, excluding launchers and Bilibili");
+        Check(GameRegistry.MatchProcess("YuanShen")?.Badge == "原神" && GameRegistry.MatchProcess("genshinimpact")?.Badge == "原神" &&
+            GameRegistry.MatchProcess("StarRail")?.Badge == "星铁" && GameRegistry.MatchProcess("Endfield")?.Badge == "终末地" &&
+            GameRegistry.MatchProcess("star-rail-tools") == null && GameRegistry.MatchProcess("PlatformProcess") == null &&
+            GameRegistry.MatchProcess("哔哩哔哩") == null && GameRegistry.MatchProcess("launcher") == null,
+            "original game aliases, excluding launchers and Bilibili");
         Check(GameVolume.Requested("open", true, false, false) && GameVolume.Requested("open", true, true, false) && !GameVolume.Requested("open", false, true, false), "default includes paused guide");
         Check(!GameVolume.Requested("playing", true, false, false) && GameVolume.Requested("playing", true, true, false), "optional playing only");
         Check(!GameVolume.Requested("off", true, true, false) && !GameVolume.Requested("open", true, true, true), "off and temporary bypass");
