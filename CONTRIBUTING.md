@@ -25,7 +25,7 @@ npm ci --prefix tests --ignore-scripts --no-audit --no-fund
 .\tools\verify.ps1
 ```
 
-`-BrowserTest` 包含基础测试。测试程序和界面截图在 `artifacts\tests\Release`。文档示例图来自 `recentDark.png`。预览图请仅使用合成数据，禁止用带个人记录的实机截图替换。
+`-BrowserTest` 包含基础测试。测试程序和界面截图在 `artifacts\tests\Release`。文档示例图来自 `singleScreen.png`。预览图请仅使用合成数据，禁止用带个人记录的实机截图替换。
 
 `tools\verify.ps1` 检查构建目录、四个嵌入资源、常见隐私文件和部分凭据格式。它在 Git 工作区检查已纳入版本控制的文件，否则检查源码目录。请同时人工审查 `git diff --cached`，检查器不能识别全部敏感数据。GitHub Actions 只执行构建、隔离测试和检查，不自动发布。
 
@@ -36,6 +36,7 @@ npm ci --prefix tests --ignore-scripts --no-audit --no-fund
 | `src/App.cs`、`Desktop.cs` | 进程启动、系统热键、托盘和独立面板 |
 | `src/Games.cs`、`GameList.cs` | 游戏进程、标题别名、音量恢复文件名及名单查询窗口 |
 | `src/Player.cs`、`Screens.cs` | Windows 媒体会话、窗口操作与双屏移动 |
+| `src/Overlay.cs`、`OverlayUi.cs` | 单屏攻略小窗、视频区域、位置偏好与快捷键 |
 | `src/PageLink.cs`、`Guide.cs` | 本机连接校验、进度同步和播放页命令 |
 | `src/PanelScripts.cs`、`src/Panel/` | 内嵌界面、样式、字幕时间轴和指令判断 |
 | `src/Catalog.cs`、`Storage.cs` | 攻略识别、分组、归档、备份与恢复 |
