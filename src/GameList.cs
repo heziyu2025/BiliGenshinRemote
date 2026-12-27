@@ -48,7 +48,7 @@ partial class Remote
         var footer = new Label
         {
             Bounds = R(20, 388, 525, 52), ForeColor = Art.Gray,
-            Text = "切到游戏前台即可使用 End、Del 和 PgDn。打开影月月攻略后可自动降音。\r\n仅识别 Windows 客户端。不同区服进程名可能不同，悬停可看完整名称。"
+            Text = "仅列出影月月做过攻略的 Windows 游戏。切到游戏前台即可使用热键。\r\n打开影月月攻略后可自动降音。悬停可查看完整进程名。"
         };
         view.Controls.AddRange(new Control[] { query, heading, prompt, refresh, rows, footer });
         var running = new HashSet<string>();

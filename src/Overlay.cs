@@ -1,0 +1,276 @@
+using System;
+using System.Drawing;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+// Only the guide thread writes settings. Each change publishes a complete snapshot.
+sealed class OverlayOptions
+{
+    public bool enabled { get; set; } = true;
+    public int corner { get; set; } = 1;
+    public int size { get; set; } = 1;
+    internal bool Valid => corner >= 0 && corner < 4 && size >= 0 && size < 3;
+}
+
+sealed class OverlaySettings
+{
+    public static readonly string[] Corners = { "左上角", "右上角", "右下角", "左下角" };
+    public static readonly string[] Sizes = { "小", "标准", "大" };
+    public volatile OverlayOptions Current;
+    readonly LocalFile file;
+
+    public OverlaySettings(string path)
+    {
+        file = new LocalFile(path);
+        Current = file.Read<OverlayOptions>(x => x.Valid).FirstOrDefault() ?? new OverlayOptions();
+    }
+
+    public string Apply(string command)
+    {
+        var old = Current;
+        var next = new OverlayOptions { enabled = old.enabled, corner = old.corner, size = old.size };
+        switch (command)
+        {
+            case "on": next.enabled = true; break;
+            case "off": next.enabled = false; break;
+            case "move": next.corner = (old.corner + 1) % 4; break;
+            case "corner0": case "corner1": case "corner2": case "corner3":
+                next.corner = command[6] - '0';
+                break;
+            case "size0": case "size1": case "size2":
+                next.size = command[4] - '0';
+                break;
+            default: return "未知的小窗设置";
+        }
+
+        if (old.enabled != next.enabled || old.corner != next.corner || old.size != next.size)
+        {
+            try { file.Write(new[] { next }); }
+            catch { return "小窗设置保存失败，请检查配置目录"; }
+            Current = next;
+        }
+        if (!next.enabled)
+            return "已关闭游戏小窗";
+        return "已开启游戏小窗  ·  " + Corners[next.corner] + "  ·  " + Sizes[next.size];
+    }
+}
+
+// The player supplies geometry only. No screen pixels cross the page connection.
+sealed class VideoArea
+{
+    public double x { get; set; }
+    public double y { get; set; }
+    public double w { get; set; }
+    public double h { get; set; }
+    public double aspect { get; set; }
+    public string title { get; set; }
+    internal Entry Guide;
+    internal int Tick;
+
+    internal VideoArea For(Entry guide, int now)
+    {
+        if (!(aspect >= .2 && aspect < 10 && x >= 0 && y >= 0 && w > .04 && h > .04 &&
+              x + w <= 1.00001 && y + h <= 1.00001 && (title ?? "").Length <= 512))
+            return null;
+        Guide = guide;
+        Tick = now;
+        return this;
+    }
+
+    internal bool Fresh(int now) => Guide != null && unchecked((uint)(now - Tick)) < 2500;
+
+    internal Rectangle Crop(Size source, Rectangle window, Rectangle client)
+    {
+        // Include the non-client frame offset. DWM and WinForms may use different DPI units.
+        if (source.Width < 1 || source.Height < 1 || window.Width < 1 || window.Height < 1 ||
+            client.Width < 1 || client.Height < 1 || Math.Abs(client.Width / (client.Height * aspect) - 1) > .045)
+            return Rectangle.Empty;
+        double sx = (double)source.Width / window.Width, sy = (double)source.Height / window.Height;
+        int left = client.Left - window.Left, top = client.Top - window.Top;
+        var crop = Rectangle.FromLTRB(
+            (int)Math.Round((left + client.Width * x) * sx),
+            (int)Math.Round((top + client.Height * y) * sy),
+            (int)Math.Round((left + client.Width * (x + w)) * sx),
+            (int)Math.Round((top + client.Height * (y + h)) * sy));
+        crop.Intersect(new Rectangle(Point.Empty, source));
+        return crop.Width < 32 || crop.Height < 18 ? Rectangle.Empty : crop;
+    }
+}
+
+sealed class GuideOverlay : Form
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct Edges
+    {
+        public int left, top, right, bottom;
+        public Edges(Rectangle r) { left = r.Left; top = r.Top; right = r.Right; bottom = r.Bottom; }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Thumbnail
+    {
+        public uint flags;
+        public Edges destination, source;
+        public byte opacity;
+        public int visible, clientOnly;
+    }
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmRegisterThumbnail(IntPtr destination, IntPtr source, out IntPtr thumbnail);
+    [DllImport("dwmapi.dll")]
+    static extern int DwmUpdateThumbnailProperties(IntPtr thumbnail, ref Thumbnail properties);
+    [DllImport("dwmapi.dll")]
+    static extern int DwmQueryThumbnailSourceSize(IntPtr thumbnail, out Size size);
+    [DllImport("dwmapi.dll")]
+    static extern int DwmUnregisterThumbnail(IntPtr thumbnail);
+    [DllImport("user32.dll")]
+    static extern bool GetClientRect(IntPtr h, out Edges r);
+    [DllImport("user32.dll")]
+    static extern bool ClientToScreen(IntPtr h, ref Point pt);
+
+    IntPtr thumbnail, source;
+    Rectangle lastCrop, lastDestination;
+    string timeLabel = "", actionLabel = "";
+    int progress, footer;
+    public GuideOverlay()
+    {
+        AutoScaleMode = AutoScaleMode.None;
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        BackColor = Color.FromArgb(27, 29, 35);
+        TopMost = true;
+        Opacity = .995;
+        DoubleBuffered = true;
+        Text = "攻略悬浮窗";
+    }
+
+    protected override bool ShowWithoutActivation => true;
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            // WS_EX_NOACTIVATE | TOOLWINDOW | LAYERED | TRANSPARENT
+            cp.ExStyle |= 0x08000000 | 0x80 | 0x80000 | 0x20;
+            return cp;
+        }
+    }
+
+    internal static Rectangle ClientArea(IntPtr hwnd)
+    {
+        Point origin = Point.Empty;
+        Edges r;
+        return GetClientRect(hwnd, out r) && ClientToScreen(hwnd, ref origin)
+            ? new Rectangle(origin.X, origin.Y, r.right, r.bottom) : Rectangle.Empty;
+    }
+
+    internal static Rectangle Place(Rectangle area, Size video, OverlayOptions options, int footerHeight)
+    {
+        if (area.Width < 160 || area.Height < 110 || video.Width <= 0 || video.Height <= 0)
+            return Rectangle.Empty;
+        int gap = Math.Max(6, Math.Min(area.Width, area.Height) / 60);
+        int width = Math.Min(area.Width - gap * 2, Math.Max(220, area.Width * (options.size == 0 ? 22 : options.size == 1 ? 28 : 36) / 100));
+        int maxHeight = Math.Min(area.Height - gap * 2 - footerHeight, area.Height * (options.size == 0 ? 28 : options.size == 1 ? 36 : 45) / 100);
+        if (maxHeight <= 0)
+            return Rectangle.Empty;
+        double factor = Math.Min(width / (double)video.Width, maxHeight / (double)video.Height);
+        int w = Math.Max(1, (int)Math.Round(video.Width * factor));
+        int h = Math.Max(1, (int)Math.Round(video.Height * factor)) + footerHeight;
+        return new Rectangle(options.corner == 1 || options.corner == 2 ? area.Right - gap - w : area.Left + gap,
+            options.corner < 2 ? area.Top + gap : area.Bottom - gap - h, w, h);
+    }
+
+    // Called only from the ordinary panel UI thread, never the elevated hotkey worker.
+    internal bool Display(IntPtr window, VideoArea video, Rectangle area, OverlayOptions options, float scale,
+        bool canHide = true, bool canPlay = true)
+    {
+        if (window != source || thumbnail == IntPtr.Zero)
+        {
+            Clear();
+            if (window == IntPtr.Zero || DwmRegisterThumbnail(Handle, window, out thumbnail) != 0)
+                return false;
+            source = window;
+        }
+
+        Size size;
+        if (DwmQueryThumbnailSourceSize(thumbnail, out size) != 0)
+            return false;
+        var crop = video.Crop(size, PlayerScreens.Bounds(window), ClientArea(window));
+        footer = Math.Max(20, (int)Math.Round(24 * scale));
+        var target = Place(area, crop.Size, options, footer);
+        if (target.IsEmpty)
+            return false;
+        if (Bounds != target)
+            Bounds = target;
+        var destination = new Rectangle(0, 0, target.Width, target.Height - footer);
+        if (lastCrop != crop || lastDestination != destination)
+        {
+            var props = new Thumbnail
+            {
+                flags = 1 | 2 | 4 | 8, // destination rectangle, source rectangle, opacity, visible
+                destination = new Edges(destination),
+                source = new Edges(crop),
+                opacity = 255,
+                visible = 1
+            };
+            if (DwmUpdateThumbnailProperties(thumbnail, ref props) != 0)
+                return false;
+            lastCrop = crop;
+            lastDestination = destination;
+        }
+
+        var entry = video.Guide;
+        bool compact = Width < footer * 10;
+        var left = "P" + entry.p + "   " + Entry.Clock(entry.sec);
+        var right = entry.paused ? (canPlay && !compact ? "已暂停  ·  End 继续" : "已暂停")
+            : (canHide && !compact ? "Ctrl + End 隐藏" : "播放中");
+        if (Width < footer * 6)
+            left = (entry.paused ? "Ⅱ " : "▶ ") + Entry.Clock(entry.sec);
+        int at = (int)(Width * Math.Min(1, entry.sec / Math.Max(1, entry.len)));
+        if (timeLabel != left || actionLabel != right || at != progress)
+        {
+            timeLabel = left;
+            actionLabel = right;
+            progress = at;
+            Invalidate();
+        }
+        if (!Visible)
+            Show();
+        return true;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        int y = Height - footer;
+        if (footer <= 0)
+            return;
+        using (var bar = new SolidBrush(Color.FromArgb(255, 111, 152)))
+            e.Graphics.FillRectangle(bar, 0, y, progress, Math.Max(2, footer / 12));
+        using (var font = new Font("Microsoft YaHei UI", footer * .48f, FontStyle.Regular, GraphicsUnit.Pixel))
+        {
+            int split = Width >= footer * 10 ? Width * 44 / 100 : Width >= footer * 6 ? Width - 2 * footer : Width;
+            Art.Text(e.Graphics, timeLabel, font, new Rectangle(footer / 3, y + 1, split - footer / 2, footer), Color.White);
+            if (split < Width)
+                Art.Text(e.Graphics, actionLabel, font, new Rectangle(split, y + 1, Width - split - footer / 3, footer), Color.FromArgb(242, 194, 209), right: true);
+        }
+    }
+
+    public void Clear()
+    {
+        if (Visible)
+            Hide();
+        if (thumbnail != IntPtr.Zero)
+            DwmUnregisterThumbnail(thumbnail);
+        thumbnail = source = IntPtr.Zero;
+        lastCrop = lastDestination = Rectangle.Empty;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            Clear();
+        base.Dispose(disposing);
+    }
+}

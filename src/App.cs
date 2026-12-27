@@ -270,8 +270,7 @@ partial class Remote : Form
         menu.Items.Add("支持的游戏  ·  " + GameRegistry.All.Length + " 款", null, (s, e) => ShowGames());
         menu.Items.Add(startup);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("1 号屏 · 恢复窗口", null, (s, e) => Command("main"));
-        menu.Items.Add("2 号屏 · 界面最大化", null, (s, e) => Command("second"));
+        SetupScreenMenu();
         menu.Items.Add("继续最近攻略", null, (s, e) =>
         {
             var r = guide?.LatestActive;
@@ -346,6 +345,7 @@ partial class Remote : Form
         };
         HandleDestroyed += (s, e) =>
         {
+            OverlayKeys(false);
             for (int i = 0; i < registered.Length; i++)
                 if (registered[i])
                 {
@@ -395,6 +395,7 @@ partial class Remote : Form
 
             // Shared executable names can become identifiable once the game sets its title.
             Sync(++ticks % 12 == 0);
+            RefreshOverlay();
             if (Visible && ticks % 8 == 0)
                 RefreshPlayer();
             if (Visible && DateTime.Now > hintUntil)
@@ -478,7 +479,7 @@ partial class Remote : Form
     {
         if (guide == null)
             return;
-        if (!guide.Online && !Guide.Metadata(op) && op != "main" && op != "second")
+        if (!guide.Online && !Guide.Metadata(op) && op != "main" && op != "second" && op != "overlay")
         {
             Say("请先连接 B 站客户端");
             return;
@@ -547,6 +548,8 @@ partial class Remote : Form
         lastFg = fg;
         string game = Native.GameName(fg);
         inGame = game != null;
+        if (!inGame && !Worker)
+            ResetOverlay();
         bool active = !PanelOnly && enabledMenu.Checked && inGame;
         var failed = new List<string>();
         for (int i = 0; i < 3; i++)
@@ -613,6 +616,11 @@ partial class Remote : Form
             volume?.Dispose();
         if (m.Msg == 0x312)
         {
+            if (m.WParam.ToInt32() == OverlayToggle || m.WParam.ToInt32() == OverlayMove)
+            {
+                OverlayShortcut(m.WParam.ToInt32());
+                return;
+            }
             int i = m.WParam.ToInt32() - FirstId;
             if (i >= 0 && i < 3 && registered[i])
                 Press(i);
@@ -698,6 +706,10 @@ partial class Remote : Form
         if (quitting)
             return;
         quitting = true;
+        ResetOverlay();
+        overlay?.Dispose();
+        overlay = null;
+        overlayChoices.Dispose();
         StopVolume();
         guide?.Stop();
         scan.Stop();

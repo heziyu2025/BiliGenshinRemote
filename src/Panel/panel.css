@@ -292,6 +292,7 @@ header svg,
   display: none;
 }
 :host(.full) #second:after,
+:host(.full) #mini:after,
 header .ic:after {
   left: auto;
   right: 0;
@@ -558,6 +559,69 @@ input::placeholder {
 }
 #compact button:after {
   display: none;
+}
+#miniTools {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  gap: 6px;
+  margin: 0 14px 8px;
+  font-size: 12px;
+}
+#miniTools select,
+#miniToggle {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 8px;
+  border: none;
+  border-radius: 7px;
+  background: var(--soft);
+  color: var(--txt);
+  font: inherit;
+  cursor: pointer;
+  height: 31px;
+}
+#miniTools option {
+  background: var(--surface);
+  color: var(--txt);
+}
+#miniToggle {
+  flex-grow: 1.4;
+  gap: 6px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#miniToggle svg {
+  width: 17px;
+  height: 17px;
+}
+#mini[aria-pressed='true'],
+#miniToggle[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--hot);
+}
+#miniTools select:focus-visible {
+  outline: 2px solid var(--pink);
+}
+/* On small, scaled laptop displays the volume list and active filters can
+   otherwise squeeze all watch-history rows out of the panel. */
+@media (max-height: 650px) {
+  :host(.single) #guides {
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  :host(.single) #list {
+    min-height: 98px;
+  }
+}
+@media (max-height: 430px) {
+  #miniTools {
+    margin-bottom: 5px;
+  }
+  #miniTools select,
+  #miniToggle {
+    height: 25px;
+  }
 }
 @media (max-width: 720px) {
   #bar {

@@ -13,7 +13,13 @@ static class GameTests
     public static void Run()
     {
         var all = GameRegistry.All;
-        Require(all.Length >= 28 && all.Select(g => g.Badge).Distinct().Count() == all.Length, "unique badges");
+        var verified = new[] { "genshin", "starrail", "endfield", "zzz", "hi3", "tof", "snowbreak" };
+        Require(all.Length == verified.Length && verified.All(id => all.Any(g => g.Id == id)), "games with verified guides");
+        Require(GameRegistry.MatchProcess("Client-Win64-Shipping", "鸣潮") == null &&
+            GameRegistry.MatchProcess("Arknights", "明日方舟") == null &&
+            GameRegistry.FromWindow("UnrealWindow", "鸣潮") == null &&
+            GameRegistry.FromWindow("UnityWndClass", "明日方舟") == null, "excluded games and window fallback");
+        Require(all.Select(g => g.Badge).Distinct().Count() == all.Length, "unique badges");
         Require(all.Select(g => g.Journal).Distinct(StringComparer.OrdinalIgnoreCase).Count() == all.Length, "unique journals");
         Require(GameRegistry.MatchProcess("yuanshen").Journal == "audio-restore.json" &&
             GameRegistry.MatchProcess("StarRail").Journal == "audio-restore-starrail.json" &&
@@ -34,13 +40,11 @@ static class GameTests
             Require(GameRegistry.MatchProcess(other, "其他", @"D:\Other\Game\Binaries\Win64\Game.exe") == null, other);
         Require(GameRegistry.MatchProcess("Game", "鸣潮") == null, "unrelated same-name process");
         Require(GameRegistry.MatchProcess("Game", "", @"D:\Snowbreak\Game\Binaries\Win64\Game.exe").Badge == "尘白", "Snowbreak");
-        Require(GameRegistry.MatchProcess("Client-Win64-Shipping", "", @"D:\Wuthering Waves Game\Client\Binaries\Win64\Client-Win64-Shipping.exe").Name == "鸣潮", "WuWa");
-        Require(GameRegistry.MatchProcess("Client-Win64-Shipping", "Wuthering Waves").Name == "鸣潮", "WuWa title");
         Require(GameRegistry.FromWindow("UnityWndClass", "Honkai: Star Rail").Badge == "星铁" &&
             GameRegistry.FromWindow("Chrome_WidgetWin_1", "原神") == null, "engine-only fallback");
         Require(Book.Identify("【明日方舟终末地】测试").game == "终末地" &&
-            Book.Identify("【明日方舟】测试").game == "明日方舟", "overlapping titles");
-        Require(Book.Identify("【鸣潮】原神玩家入门").game == "鸣潮", "heading wins");
+            Book.Identify("【明日方舟】测试").game == "其他", "Endfield only");
+        Require(Book.Identify("【绝区零】原神玩家入门").game == "绝区零", "heading wins");
         Console.WriteLine("PASS " + all.Length + " games, process names, aliases, search and collision checks");
     }
 
@@ -72,9 +76,9 @@ static class GameTests
             wait(() => g.Sound.games.Length == all.Length && levels.All(c => c.Read() == .20f) &&
                 g.Sound.games.All(row => row.kind == "active"), "all supported games capped independently");
             Require(all.All(game => File.Exists(Path.Combine(root, game.Journal))), "one journal per game");
-            g.ToggleSound("鸣潮|active");
-            wait(() => g.Sound.games.Any(row => row.game == "鸣潮" && row.kind == "bypass") &&
-                levels.All(c => c.Read() == (running[c.Pid] == "鸣潮" ? c.Original : .20f)), "restore Wuthering Waves alone");
+            g.ToggleSound("星铁|active");
+            wait(() => g.Sound.games.Any(row => row.game == "星铁" && row.kind == "bypass") &&
+                levels.All(c => c.Read() == (running[c.Pid] == "星铁" ? c.Original : .20f)), "restore Star Rail alone");
         }
         Require(levels.All(c => c.Read() == c.Original), "restore all games on exit");
     }

@@ -47,9 +47,6 @@ const groups = [
     '再对话一下',
     '来对话一下',
     '来跟他对话',
-    '过一下剧情',
-    '然后这边会出现两个NPC来靠近过一下剧情',
-    '好的我们过一下剧情',
     '我们去跟凯瑟琳对话',
     '跟前面的NPC进行对话',
     '点一下对话',
@@ -61,14 +58,22 @@ const groups = [
     '清完怪之后接着跟他对话',
     '過一下對話',
     '来把对话过一下',
-    '把这段剧情过掉',
     '先等这段对话结束',
-    '等那剧情过完',
     '跟它对一下话',
     '先去和他对话',
+  ],
+  [
+    '过一下剧情',
+    '過一下劇情',
+    '然后这边会出现两个NPC来靠近过一下剧情',
+    '好的我们过一下剧情',
+    '把这段剧情过掉',
+    '等那剧情过完',
     '先去过个剧情',
   ],
   [
+    '不用过一下剧情',
+    '过一下剧情之后',
     '过完剧情之后',
     '好的剧情过完之后',
     '过完对话之后',
@@ -151,7 +156,7 @@ for (let [i, g] of groups.entries())
   for (let phrase of g) {
     total++;
     let c = classify(phrase);
-    if (c !== [0, 1, -1][i]) bad.push([phrase, c]);
+    if (c !== [0, 1, 2, -1][i]) bad.push([phrase, c]);
   }
 console.log('phrase count', total, 'failed', bad.length, bad);
 if (bad.length) process.exitCode = 1;
@@ -178,6 +183,22 @@ assert.deepEqual(split, [
   { at: 40, kind: 1 },
 ]);
 console.log('PASS split, repeated, negative phrases');
+const story = '过一下剧情';
+for (let i = 1; i < story.length; i++) {
+  assert.deepEqual(
+    timeline([
+      line(1, '过一下对话'),
+      line(2, story.slice(0, i)),
+      line(3, story.slice(i)),
+      line(4, '我们过一下剧情'),
+      line(6, '跟他对话'),
+      line(8, '不用'),
+      line(9, story),
+    ], 10),
+    [{ at: 1, kind: 1 }, { at: 3, kind: 2 }, { at: 6, kind: 1 }],
+  );
+}
+console.log('PASS adjacent dialogue and story, split story instructions and repeated cues');
 assert.equal(timeline([line(382, '先打怪')], 1200), null);
 assert.equal(timeline([line(1200, '先打怪')], 382), null);
 console.log('PASS wrong part lengths ignored');

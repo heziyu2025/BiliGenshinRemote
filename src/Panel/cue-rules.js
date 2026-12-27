@@ -84,7 +84,10 @@ function classify(line) {
       )
         continue;
     }
-    if (speech.some((pattern) => pattern.test(s))) return 1;
+    for (const pattern of speech) {
+      const match = pattern.exec(s);
+      if (match) return match[0].includes('剧情') ? 2 : 1;
+    }
     if (
       attackFirst.test(s) ||
       targetFirst.test(s) ||
@@ -106,6 +109,12 @@ function parseRow(row, prevLine) {
       )
     )
       k = -1;
+    else if (
+      k < 0 &&
+      /过(?:一|一下|一下剧)?$/.test(prefix) &&
+      /^(?:一下剧情|下剧情|这段剧情|情)/.test(s)
+    )
+      k = classify(prefix + s);
     else if (
       k < 0 &&
       /(?:把.{0,8}(?:怪物?|敌人)|(?:清理|清|过|打)(?:一下|下|一个|一波|这段)|(?:跟|和|与).{1,5}|这边有.{0,3}怪|等下方对话)$/.test(

@@ -68,6 +68,11 @@ static class Art
                     g.DrawArc(p, 12, 8, 6, 8, -52, 104);
                     g.DrawArc(p, 10, 5, 12, 14, -48, 96);
                     break;
+                case "overlay":
+                    g.DrawRectangle(p, 2, 4, 20, 16);
+                    g.FillRectangle(b, 11, 11, 8, 6);
+                    lines(new float[] { 5, 7, 9, 11, 9, 8 });
+                    break;
                 case "first":
                 case "second":
                     g.DrawRectangle(p, 2, 4, 20, 13);
@@ -440,11 +445,22 @@ partial class Remote
         return b;
     }
 
+    // Keep the search box, at least one complete row and the hotkey status on small laptop displays.
+    internal static int FitPanel(Size work, int frameHeight, ref float dpi)
+    {
+        int usable = Math.Max(1, work.Height - frameHeight - 16);
+        dpi = Math.Min(dpi, Math.Max(.7f, Math.Min((work.Width - 36) / 608f, usable / 470f)));
+        return Math.Max(470, Math.Min(612, (int)Math.Floor(usable / dpi)));
+    }
+
     void MakePanel()
     {
         BackColor = Color.White;
         DoubleBuffered = true;
-        ClientSize = new Size(U(608), U(612));
+        var workspace = Screen.PrimaryScreen.WorkingArea.Size;
+        int height = FitPanel(workspace, SystemInformation.CaptionHeight + 2 * SystemInformation.FrameBorderSize.Height + 8, ref scale);
+        int trim = 612 - height;
+        ClientSize = new Size(U(608), U(height));
         rowTitle = F(14, true);
         rowDetail = F(12);
         rowSmall = F(11);
@@ -458,9 +474,13 @@ partial class Remote
         Caption(new Label(), NameText, 58, 12, 135, 37, 17, Art.Ink, true);
         connect = ActionIcon("link", "连接 B 站", "连接 B 站客户端", 196, 15, 111, 32, AttachClient, Art.Paper, Art.Gray, false, 12);
         SetupVolumeButton();
-        ActionIcon("first", "", "1 号屏 · 恢复普通窗口", 410, 12, 38, 38, () => Command("main"));
+        screenOne = ActionIcon("first", "", "1 号屏 · 恢复普通窗口", 410, 12, 38, 38, () => Command("main"));
         screenTwo = ActionIcon("second", "", "2 号屏 · 最大化播放窗口，保留界面", 451, 12, 38, 38, () => Command("second"));
-        screenTwo.Enabled = Screen.AllScreens.Length > 1;
+        overlayButton = ActionIcon("overlay", "小窗", "设置单屏游戏小窗", 411, 15, 80, 32, () =>
+        {
+            FillOverlayChoices(overlayChoices.Items);
+            overlayChoices.Show(overlayButton, new Point(0, overlayButton.Height));
+        }, Art.Paper, Art.Gray, true, 11);
         ActionIcon("tray", "", "收起到托盘", 507, 12, 38, 38, Hide);
         moreButton = ActionIcon("more", "", "更多设置与退出", 548, 12, 38, 38, () => menu.Show(moreButton, new Point(0, moreButton.Height)));
         Caption(player, "正在查找播放窗口…", 22, 72, 505, 27, 15, Art.Ink, true);
@@ -524,7 +544,7 @@ partial class Remote
         clearButton.Visible = false;
         Controls.Add(search);
         search.HandleCreated += (s, e) => Cue(search.Handle, 0x1501, (IntPtr)1, "搜索攻略、地区、P3、#12 或神瞳10");
-        records.Bounds = R(16, 305, 576, 231);
+        records.Bounds = R(16, 305, 576, 231 - trim);
         records.IntegralHeight = false;
         records.BorderStyle = BorderStyle.None;
         records.DrawMode = DrawMode.OwnerDrawFixed;
@@ -575,14 +595,14 @@ partial class Remote
                 ShowItemMenu(Selected(), new Point(U(180), U(34)));
         };
         Controls.Add(records);
-        Caption(emptyText, "播放你的影月月的视频后，攻略会自动出现在这里。", 24, 368, 560, 74, 14, Art.Gray);
+        Caption(emptyText, "播放你的影月月的视频后，攻略会自动出现在这里。", 24, Math.Max(305, 368 - trim / 2), 560, 74, 14, Art.Gray);
         emptyText.TextAlign = ContentAlignment.MiddleCenter;
         emptyText.BringToFront();
-        Caption(hint, defaultHint, 22, 538, 477, 28, 12, Art.Gray);
-        undoButton = ActionIcon("restore", "撤销", "撤销上一次完成或恢复操作", 508, 538, 78, 27, UndoCompletion, Art.Soft, Art.Pink, false, 12);
+        Caption(hint, defaultHint, 22, 538 - trim, 477, 28, 12, Art.Gray);
+        undoButton = ActionIcon("restore", "撤销", "撤销上一次完成或恢复操作", 508, 538 - trim, 78, 27, UndoCompletion, Art.Soft, Art.Pink, false, 12);
         undoButton.Visible = false;
-        Caption(status, "", 22, 574, 415, 28, 12, Art.Gray);
-        Caption(perm, "", 425, 574, 162, 28, 12, Art.Pink, true);
+        Caption(status, "", 22, 574 - trim, 415, 28, 12, Art.Gray);
+        Caption(perm, "", 425, 574 - trim, 162, 28, 12, Art.Pink, true);
         perm.TextAlign = ContentAlignment.MiddleRight;
         perm.Cursor = Cursors.Hand;
         perm.Click += (s, e) =>
@@ -629,7 +649,7 @@ partial class Remote
             {
                 g.DrawLine(pen, U(22), U(61), U(586), U(61));
                 g.DrawLine(pen, U(498), U(21), U(498), U(41));
-                g.DrawLine(pen, U(22), U(568), U(586), U(568));
+                g.DrawLine(pen, U(22), U(568 - trim), U(586), U(568 - trim));
             }
 
             Art.Box(g, R(22, 236, 564, 37), search.Focused ? Color.FromArgb(250, 144, 174) : Art.Paper, U(9));
@@ -886,7 +906,6 @@ partial class Remote
             connect.Invalidate();
         }
 
-        screenTwo.Enabled = Screen.AllScreens.Length > 1;
         var current = guide.Current;
         var currentBook = current != null ? guide.Books.FirstOrDefault(b => b.bv == current.bv) : null;
         string head = currentBook?.OverviewTitle(currentBook.Last) ?? (videoTitle != "" ? videoTitle : "请在 B 站客户端打开视频");

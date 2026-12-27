@@ -98,6 +98,7 @@ async function cues(page, errors) {
     [16, 17, '不需要打怪'],
     [20, 21, '我们来把怪打一下'],
     [26, 27, '跟他对话'],
+    [28, 29, '过一下剧情'],
     [34, 35, '清一下怪'],
     [first.pages[0].len - 2, first.pages[0].len - 0.2, '下期再见'],
   ].map(([from, to, content]) => ({ from, to, content }));
@@ -208,9 +209,11 @@ async function cues(page, errors) {
   );
   assert.deepEqual(await ev('resume();seek(20.9);seek(21.2);step(22)'), [false, 2]);
   await click('#live');
+  assert.equal(await loc('#cueTalk').textContent(), '对话/剧情');
   await click('#cueTalk');
   assert.equal(await read(), '下次 00:35 · 清怪');
   assert.deepEqual(await ev('seek(26.7);step(27.1)'), [false, 2]);
+  assert.deepEqual(await ev('seek(28.7);step(29.1)'), [false, 2]);
   await click('#cueFight');
   assert.equal(await read(), '已关闭');
   assert.deepEqual(await ev('seek(34.8);step(35.1)'), [false, 2]);
@@ -280,11 +283,17 @@ async function cues(page, errors) {
   await ev('step(57);line.textContent=""');
   await poll();
   assert.equal(await ev('pauses'), 6);
-  await ev('resume();step(58);line.textContent="把怪清一下"');
+  await ev('resume();step(57.2);line.textContent="过一下剧情"');
+  await poll();
+  await ev('step(58);line.textContent=""');
+  await poll();
+  assert.equal(await ev('pauses'), 7);
+  assert.equal(await read(), '已停在剧情指令');
+  await ev('resume();step(59);line.textContent="把怪清一下"');
   await poll();
   await ev('seek(100);line.textContent=""');
   await poll();
-  assert.equal(await ev('pauses'), 6);
+  assert.equal(await ev('pauses'), 7);
   await ev('caption.remove()');
   console.log(
     'PASS rendered subtitle fallback, post-action narration, stop on caption change, ignore seeking',
@@ -294,9 +303,9 @@ async function cues(page, errors) {
   await poll();
   await ev('seek(2.9);v.playbackRate=1;step(2.9);v.currentTime=3.025');
   await page.waitForTimeout(200);
-  assert.equal(await ev('pauses'), 7);
+  assert.equal(await ev('pauses'), 8);
   await ev('resume();seek(9.85);window.__yyGuideRemote2.remove();step(10.03)');
-  assert.equal(await ev('pauses'), 7);
+  assert.equal(await ev('pauses'), 8);
   assert.deepEqual(errors, []);
   console.log('PASS scheduled stop between polls, cleanup, no page errors');
 }
@@ -540,6 +549,7 @@ async function cuemedia(page, errors) {
           { from: 1.1, to: 2.1, content: '清完怪之后' },
           { from: 2.2, to: 3.4, content: '来跟他对话' },
           { from: 3.4, to: 4, content: '过完剧情之后' },
+          { from: 4, to: 4.6, content: '过一下剧情' },
         ],
       },
     }),
@@ -603,6 +613,7 @@ async function cuemedia(page, errors) {
   for (const [t, kind, rate] of [
     [1.1, '清怪', 1],
     [3.4, '对话', 2],
+    [4.6, '剧情', 1],
   ]) {
     await page.evaluate(async (r) => {
       v.playbackRate = r;
@@ -632,6 +643,94 @@ async function cuemedia(page, errors) {
   console.log('PASS manual continue to natural end');
 }
 
+async function singleScreen(page) {
+  const examples = JSON.parse(fromFile('recent.json'));
+  const { ev, loc, click, shot, poll, push } = await mock(page, examples[0]);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.evaluate(() => {
+    const cues = [{ startTime: 201, endTime: 207, text: '过一下剧情' }];
+    Object.defineProperty(document.querySelector('video'), 'textTracks', { value: [{ language: 'zh-CN', cues }] });
+  });
+  await ev(script);
+  await ev("document.title='演示攻略';window.v=document.querySelector('video');v.style.cssText='width:960px;height:600px;object-fit:contain';Object.defineProperties(v,{videoWidth:{value:1920},videoHeight:{value:1080}})");
+  await push({ reset: true, list: examples, order: examples.map((b) => b.bv) });
+  const single = (enabled, corner = 1, size = 1) =>
+    page.evaluate((opts) => window.__yyGuideRemote2.update(null, false, '', null, '', opts), { enabled, corner, size });
+  assert.equal((await poll()).viewport, null);
+  await single(true);
+  const area = (await poll()).viewport;
+  assert.deepEqual(area, { x: 0, y: 78 / 720, w: 960 / 1280, h: 540 / 720, aspect: 1280 / 720, title: '演示攻略' });
+  assert(await loc('#mini').isVisible());
+  assert(await loc('#main').isHidden() && await loc('#second').isHidden());
+  await click('#mini');
+  const off = (await poll()).action;
+  assert.equal(off.op, 'overlay');
+  assert.equal(off.id, 'off');
+  await single(false);
+  assert.equal((await poll()).viewport, null);
+  await click('#live');
+  assert(await loc('#miniTools').isVisible());
+  assert.equal(await loc('#miniToggle').getAttribute('aria-pressed'), 'false');
+  await click('#miniToggle');
+  assert.equal((await poll()).action.id, 'on');
+  await single(true);
+  assert.equal((await poll()).viewport, null);
+  assert.equal(await loc('#miniCorner').inputValue(), '右上角');
+  assert.equal(await loc('#miniSize').inputValue(), '标准');
+  await page.evaluate(() => window.__yyGuideRemote2.update(null, false, '', {
+    kind: 'active', text: '星铁 20%', detail: '星铁 100% → 20%  ·  B 站音量不变',
+    button: '恢复', visible: true, game: '星铁',
+  }, '', { enabled: true, corner: 1, size: 1 }));
+  await poll();
+  await page.mouse.move(2, 2);
+  await shot('singleScreen');
+  await loc('#miniCorner').selectOption({ index: 2 });
+  assert.equal((await poll()).action.id, 'corner2');
+  await loc('#miniSize').selectOption({ index: 0 });
+  assert.equal((await poll()).action.id, 'size0');
+  await single(true, 2, 0);
+  assert.equal(await loc('#miniCorner').inputValue(), '右下角');
+  assert.equal(await loc('#miniSize').inputValue(), '小');
+  await page.setViewportSize({ width: 390, height: 375 });
+  await poll();
+  assert(await loc('#compact').isHidden() && await loc('#miniTools').isVisible());
+  await shot('singleNarrow');
+  const multi = JSON.parse(fromFile('sound-multi.json'));
+  await page.evaluate((badge) => window.__yyGuideRemote2.update(null, false, '', badge, '',
+    { enabled: true, corner: 2, size: 0 }), multi);
+  for (const height of [375, 401, 445, 512, 600]) {
+    await page.setViewportSize({ width: 660, height });
+    await poll();
+    assert(await loc('#list').evaluate((el) => el.clientHeight >= 96), 'room for the most recent guide');
+    assert(await loc('#guides').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'no horizontal overflow');
+    await loc('.card .summary').first().scrollIntoViewIfNeeded();
+    await click('#miniCorner');
+    await page.keyboard.press('Escape');
+    if (await loc('#guides').isHidden()) await click('#live');
+  }
+  await page.setViewportSize({ width: 390, height: 375 });
+  await push(null);
+  assert(await loc('#miniTools').isHidden() && await loc('#compact').isVisible());
+  await click('#two');
+  assert.equal((await poll()).action.op, 'second');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await single(true);
+  await ev('window.fake.adLoading = true');
+  assert.equal((await poll()).viewport, null);
+  await ev('window.fake.adLoading = false;window.fake.videoData.View.owner.mid = 7');
+  assert.equal((await poll()).viewport, null);
+  await ev('window.fake.videoData.View.owner.mid = 431073645');
+  await click('#live');
+  await ev("window.dispatchEvent(new Event('blur'))");
+  assert(await loc('#guides').isHidden());
+  assert.deepEqual((await poll()).viewport, area);
+  await push(null);
+  assert(await loc('#mini').isHidden() && await loc('#main').isVisible() && await loc('#second').isVisible());
+  await click('#main');
+  assert.equal((await poll()).action.op, 'main');
+  console.log('PASS single-screen toolbar, real video bounds, switching, disabled, ads, other authors and reconnecting a display');
+}
+
 async function main() {
   const browserNames = process.env.TEST_BROWSER ? [process.env.TEST_BROWSER] : ['chrome', 'msedge'];
   let browser;
@@ -648,6 +747,7 @@ async function main() {
     }
   }
   try {
+    await run(browser, singleScreen);
     await run(browser, recentui);
     await run(browser, cues);
     await run(browser, archiveui);

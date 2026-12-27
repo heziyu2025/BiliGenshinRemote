@@ -13,7 +13,7 @@ function installCues(root, api) {
   bar.innerHTML =
     '<span class="cueLabel">自动暂停</span>' +
     '<button id="cueFight" type="button"><i class="cueCheck"></i>清怪</button>' +
-    '<button id="cueTalk" type="button"><i class="cueCheck"></i>对话</button>' +
+    '<button id="cueTalk" type="button"><i class="cueCheck"></i>对话/剧情</button>' +
     '<span id="cueInfo"></span><button id="cueRetry" type="button" hidden>重试</button>';
   toast.id = 'cuePause';
   toast.hidden = true;
@@ -21,7 +21,7 @@ function installCues(root, api) {
   toast.innerHTML = '<b></b><span>End 继续</span>';
   root.append(toast);
   box.append(bar);
-  const names = ['清怪', '对话'],
+  const names = ['清怪', '对话', '剧情'],
     buttons = [q('#cueFight'), q('#cueTalk')],
     info = q('#cueInfo'),
     retry = q('#cueRetry');
@@ -31,7 +31,8 @@ function installCues(root, api) {
     const x = localStorage.getItem(pref);
     if (/^[0-3]$/.test(x)) mask = Number(x);
   } catch {}
-  const enabled = (k) => (mask & (1 << k)) !== 0;
+  // Dialogue and story share the saved preference, but deduplicate separately.
+  const enabled = (k) => (mask & (k === 0 ? 1 : 2)) !== 0;
   const clock = (t) =>
     [
       ...(t >= 3600 ? [Math.floor(t / 3600)] : []),

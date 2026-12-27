@@ -135,7 +135,17 @@ class Player
             {
             }
 
+        p.Window = FindWindow(p.Title);
+        if (p.Window != IntPtr.Zero)
+            p.Title = Native.TextOf(p.Window);
+        return p;
+    }
+
+    internal static IntPtr FindWindow(string preferredTitle, bool requireUnique = false)
+    {
+        IntPtr result = IntPtr.Zero;
         int score = 0;
+        bool tied = false;
         Native.EnumWindows((h, d) =>
         {
             if (!Native.IsWindowVisible(h) || Native.TextOf(h, true) != "Chrome_WidgetWin_1" || !IsBili(h))
@@ -143,18 +153,19 @@ class Player
             string title = Native.TextOf(h).Trim();
             if (title == "" || title == "哔哩哔哩" || title.StartsWith("哔哩哔哩 (") || title.EndsWith("乾杯~-bilibili"))
                 return true;
-            int v = (title == p.Title ? 10 : p.Title.Length > 0 && title.Contains(p.Title) ? 7 : 1) + (Native.IsIconic(h) ? 0 : 1);
+            int v = (title == preferredTitle ? 10 : !String.IsNullOrEmpty(preferredTitle) && title.Contains(preferredTitle) ? 7 : 1) + (Native.IsIconic(h) ? 0 : 1);
             if (v > score)
             {
                 score = v;
-                p.Window = h;
+                result = h;
+                tied = false;
             }
+            else if (v == score)
+                tied = true;
 
             return true;
         }, IntPtr.Zero);
-        if (p.Window != IntPtr.Zero)
-            p.Title = Native.TextOf(p.Window);
-        return p;
+        return requireUnique && tied ? IntPtr.Zero : result;
     }
 
     public State Status

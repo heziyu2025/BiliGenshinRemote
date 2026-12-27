@@ -30,6 +30,7 @@
     play: '<path d="M7 5.5v13l11-6.5Z" fill="currentColor" stroke-width="1.4"/>',
     check: '<path d="m4 12 5 5L20 6"/>',
     main: '<rect x="2" y="3.5" width="20" height="13.5" rx="2.2"/><path d="M12 17v3.5m-4 0h8M10.6 8.2l1.8-1.1v6.2"/>',
+    overlay: '<rect x="2" y="4" width="20" height="16" rx="2"/><rect x="11" y="11" width="8" height="6" rx="1" fill="currentColor" stroke="none"/><path d="m5.2 7 3.7 3.7m0-3v3h-3" stroke-width="1.5"/>',
     second:
       '<rect x="2" y="3.5" width="20" height="13.5" rx="2.2"/><path d="M12 17v3.5m-4 0h8M10 8.6a2 1.9 0 0 1 4 .2c0 1.6-2.6 2.8-4 4.5h4.2" stroke-width="1.55"/>',
   };
@@ -60,6 +61,7 @@
     icon('volume') +
     '<span></span></button>' +
     btn('live', '原神攻略遥控器', 'book') +
+    btn('mini', '游戏悬浮窗', 'overlay') +
     btn('main', '1 号屏 · 恢复窗口', 'main') +
     btn('second', '2 号屏 · 界面最大化', 'second') +
     '</div>' +
@@ -76,6 +78,10 @@
     btn('one', '1 号屏 · 恢复窗口', 'main') +
     btn('two', '2 号屏 · 界面最大化', 'second') +
     '</div>' +
+    '<div id="miniTools" role="group" aria-label="单屏游戏小窗" hidden>' +
+    '<button id="miniToggle" type="button">' + icon('overlay') + '<span>游戏小窗</span></button>' +
+    '<select id="miniCorner" aria-label="小窗位置" title="小窗位置 · Ctrl + PgDn 换角"><option>左上角</option><option>右上角</option><option>右下角</option><option>左下角</option></select>' +
+    '<select id="miniSize" aria-label="小窗大小" title="小窗大小"><option>小</option><option>标准</option><option>大</option></select></div>' +
     '<div id="soundLine" role="status" aria-live="polite" hidden></div>' +
     '<div id="now" hidden><div class="line"><span class="here">当前</span><span id="current" class="trim"></span><span id="activeDone" hidden>已完成</span><span id="time"></span></div><div id="partLine" class="line"><span id="number" class="tag"></span><span id="part" class="trim"></span></div><div class="track"><i class="fill"></i></div></div>' +
     '<div id="tools"><div class="search">' +
@@ -98,6 +104,7 @@
     live = el('#live');
   el('#one').append('恢复窗口');
   el('#two').append('界面最大化');
+  el('#mini').hidden = true;
   live.setAttribute('aria-controls', 'guides');
   live.setAttribute('aria-expanded', 'false');
   live.setAttribute('aria-haspopup', 'dialog');
@@ -120,6 +127,46 @@
   const progress = (r) => Math.max(0, Math.min(100, (100 * r.sec) / (r.len || 1))) + '%';
   const video = () =>
     document.querySelector('.bpx-player-video-wrap video') || document.querySelector('video');
+  let miniSettings = null;
+  function setMini(second, settings) {
+    miniSettings = second ? null : settings || { enabled: true, corner: 1, size: 1 };
+    host.classList.toggle('single', !!miniSettings);
+    el('#main').hidden = el('#second').hidden = !!miniSettings;
+    el('#compact').hidden = !!miniSettings;
+    el('#mini').hidden = el('#miniTools').hidden = !miniSettings;
+    if (!miniSettings) return;
+    const title = miniSettings.enabled ? '游戏小窗已开 · 请勿最小化 B 站' : '在游戏中悬浮显示影月月攻略';
+    for (const node of [el('#mini'), el('#miniToggle')])
+      node.setAttribute('aria-pressed', String(miniSettings.enabled));
+    setTip(el('#mini'), title);
+    setTip(el('#miniToggle'), title + ' · Ctrl + End 临时隐藏或显示 · Ctrl + PgDn 换角');
+    el('#miniToggle span').textContent = miniSettings.enabled ? '小窗已开' : '开启小窗';
+    el('#miniCorner').selectedIndex = miniSettings.corner;
+    el('#miniSize').selectedIndex = miniSettings.size;
+  }
+  // Normalized player coordinates exclude the title bar, comments and letterboxing.
+  function viewport() {
+    const v = video();
+    if (!miniSettings?.enabled || !panel.hidden || !now || !v?.videoWidth || !v.videoHeight || v.ended) return null;
+    const rect = v.getBoundingClientRect();
+    if (rect.width < 32 || rect.height < 18 || !innerWidth || !innerHeight) return null;
+    let { x, y, width, height } = rect;
+    if (getComputedStyle(v).objectFit === 'contain') {
+      const scale = Math.min(width / v.videoWidth, height / v.videoHeight);
+      x += (width - v.videoWidth * scale) / 2;
+      y += (height - v.videoHeight * scale) / 2;
+      width = v.videoWidth * scale;
+      height = v.videoHeight * scale;
+    }
+    if (x < -1 || y < -1 || x + width > innerWidth + 1 || y + height > innerHeight + 1) return null;
+    const left = Math.max(0, x), top = Math.max(0, y);
+    return {
+      x: left / innerWidth, y: top / innerHeight,
+      w: (Math.min(x + width, innerWidth) - left) / innerWidth,
+      h: (Math.min(y + height, innerHeight) - top) / innerHeight,
+      aspect: innerWidth / innerHeight, title: document.title.slice(0, 512),
+    };
+  }
   function read() {
     const v = video(),
       g = document
@@ -1095,6 +1142,11 @@
     queue('second');
     dismiss();
   };
+  el('#mini').onclick = el('#miniToggle').onclick = () => {
+    if (miniSettings) queue('overlay', miniSettings.enabled ? 'off' : 'on');
+  };
+  el('#miniCorner').onchange = (e) => queue('overlay', 'corner' + e.target.selectedIndex);
+  el('#miniSize').onchange = (e) => queue('overlay', 'size' + e.target.selectedIndex);
   el('#save').onclick = () => queue('save');
   const outside = (e) => {
     if (!panel.hidden && !e.composedPath().includes(host)) dismiss();
@@ -1159,7 +1211,7 @@
     const gap = full
       ? 1000
       : innerWidth - (left?.offsetWidth || 0) - (right.offsetWidth - host.offsetWidth) - 24;
-    const small = !full && gap < (sound?.visible ? 207 : 164);
+    const small = !full && gap < (sound?.visible ? 207 : 164) - (miniSettings ? 42 : 0);
     host.classList.toggle('shortAudio', !full && gap < 280);
     host.classList.toggle('compact', small);
     host.hidden = innerWidth < 340 || innerHeight < 260 || gap < 32;
@@ -1176,6 +1228,7 @@
   };
   const blur = () => {
     if (root.activeElement) root.activeElement.blur();
+    if (miniSettings?.enabled && !panel.hidden && !editing) dismiss();
   };
   window.addEventListener('blur', blur);
   document.addEventListener('pointermove', poke, true);
@@ -1225,6 +1278,7 @@
       draw();
       return {
         now,
+        viewport: probe ? null : viewport(),
         ended: !!video()?.ended,
         action: probe ? null : commands.shift(),
         routes: probe ? null : getRoutes(),
@@ -1232,10 +1286,11 @@
         full: !!document.fullscreenElement,
       };
     },
-    update(data, second, message, badge, undo) {
+    update(data, second, message, badge, undo, settings) {
       if (badge !== undefined) setSound(badge);
       receive(data);
-      el('#second').disabled = el('#two').disabled = !second;
+      setMini(second, settings);
+      layout();
       if (message) notify(message, undo ? 5000 : 2100, undo || '');
       return true;
     },

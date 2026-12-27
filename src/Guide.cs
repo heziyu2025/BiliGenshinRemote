@@ -23,6 +23,7 @@ class GuideState
     public bool showing { get; set; }
     public bool full { get; set; }
     public bool ended { get; set; }
+    public VideoArea viewport { get; set; }
 }
 
 class SoundLine
@@ -78,6 +79,10 @@ class Guide
     public volatile Book[] Books;
     readonly Categories categories;
     readonly PlayerScreens monitors;
+    public readonly OverlaySettings Overlay;
+    public volatile VideoArea Preview;
+    internal volatile string DisplayedGuide;
+    OverlayOptions sentOverlay;
     int metaVersion = -1, uiVersion = 0;
     void Rebuild()
     {
@@ -142,6 +147,7 @@ class Guide
     public Guide(string path = null)
     {
         monitors = new PlayerScreens(path == null ? Folder : Path.GetDirectoryName(Path.GetFullPath(path)));
+        Overlay = new OverlaySettings(path == null ? Path.Combine(Folder, "overlay.json") : path + ".overlay.json");
         preference = new LocalFile(path == null ? Path.Combine(Folder, "integration.json") : path + ".integration.json");
         var pref = preference.Read<ConnectionPreference>(x => true);
         // A missing or corrupted permission always requires fresh confirmation.
@@ -177,6 +183,7 @@ class Guide
 
     async Task Offline(string message)
     {
+        Preview = null;
         Online = false;
         Current = null;
         OpenGuide = null;
@@ -186,6 +193,8 @@ class Guide
         {
             if (Metadata(skipped.op))
                 Edit(skipped);
+            else if (skipped.op == "overlay")
+                Notice = Overlay.Apply(skipped.id);
             else if (skipped.op == "main" || skipped.op == "second")
             {
                 try
@@ -249,6 +258,8 @@ class Guide
         {
             if (Metadata(last.op))
                 Edit(last);
+            else if (last.op == "overlay")
+                Overlay.Apply(last.id);
         }
 
         Library.Flush();
@@ -274,12 +285,14 @@ class Guide
         bool open = s.showing && !priorOpen;
         priorOpen = s.showing;
         var sound = Sound;
-        if (sent < 0 || open || multi != two || feedback != "" || sound != previousSound || s.showing && sent != uiVersion)
+        var overlay = multi ? null : Overlay.Current;
+        if (sent < 0 || open || multi != two || overlay != sentOverlay || feedback != "" || sound != previousSound || s.showing && sent != uiVersion)
         {
             string payload = sent != uiVersion ? json.Serialize(Delta()) : "null";
             var receipt = Undo;
             string token = receipt != null && receipt.Active && receipt.Message == feedback && receipt.Token == feedbackUndo ? receipt.Token : "";
-            await player.Eval(K + ".update(" + payload + "," + (multi ? "true" : "false") + "," + json.Serialize(feedback) + "," + json.Serialize(sound) + "," + json.Serialize(token) + ")");
+            await player.Eval(K + ".update(" + payload + "," + (multi ? "true" : "false") + "," + json.Serialize(feedback) + "," + json.Serialize(sound) + "," + json.Serialize(token) + "," + json.Serialize(overlay) + ")");
+            sentOverlay = overlay;
             sent = uiVersion;
             feedback = feedbackUndo = "";
             two = multi;
@@ -312,12 +325,31 @@ class Guide
 
     async Task Install()
     {
+        Preview = null;
         if (await player.Eval(panel) != "\"ready\"")
             throw new IOException("无播放页");
         sent = -1;
         published = null;
         priorOpen = false;
         Online = true;
+    }
+
+    internal void ReadPlayback(GuideState state, int tick)
+    {
+        var current = state.now;
+        if (current != null && !current.Valid)
+            current = null;
+        var preview = current != null && !state.ended && !state.showing && Overlay.Current.enabled
+            ? state.viewport?.For(current, tick) : null;
+        // Chromium may mark a covered, paused player hidden even while the user is
+        // watching it in the overlay. Only credit the exact part shown by DWM.
+        if (preview != null && !current.visible && DisplayedGuide == current.Id)
+            current.visible = true;
+        OpenGuide = current;
+        Ended = state.ended;
+        GuideTick = tick;
+        Preview = preview;
+        Current = current != null && current.visible ? current : null;
     }
 
     async Task Tick()
@@ -332,11 +364,8 @@ class Guide
         }
 
         var s = json.Deserialize<GuideState>(data);
-        Entry e = s.now;
-        OpenGuide = e != null && e.Valid ? e : null;
-        Ended = s.ended;
-        GuideTick = Environment.TickCount;
-        Current = e != null && e.Valid && e.visible ? e : null;
+        ReadPlayback(s, Environment.TickCount);
+        Entry e = Current;
         Library.Sample(Current);
         Library.SaveIfDue();
         categories.Collect(Current, s.routes);
@@ -351,6 +380,10 @@ class Guide
             {
                 switch (cmd.op)
                 {
+                    case "overlay":
+                        if (Screen.AllScreens.Length == 1)
+                            feedback = Overlay.Apply(cmd.id);
+                        break;
                     case "sound":
                         var badge = Sound;
                         if (OpenGuide != null && badge != null && badge.games.Any(g => g.id == cmd.id && !String.IsNullOrEmpty(g.button)))

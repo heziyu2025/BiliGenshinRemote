@@ -40,7 +40,7 @@ sealed class PlayerScreens
         home = history.Read<Saved>(s => s.W > 0 && s.H > 0 && s.DesktopWidth > 0 && s.DesktopHeight > 0).FirstOrDefault();
     }
 
-    static Rectangle Bounds(IntPtr h)
+    internal static Rectangle Bounds(IntPtr h)
     {
         NativeRect r;
         if (!GetWindowRect(h, out r))

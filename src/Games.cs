@@ -13,7 +13,7 @@ sealed class GameInfo
     public readonly string[] Processes, Titles;
     public string Journal => Id == "genshin" ? "audio-restore.json" : "audio-restore-" + Id + ".json";
     public string Executables => String.Join(" / ", Processes.Select(p => p + ".exe"));
-    public bool SharedName => Id == "wuwa" || Id == "snowbreak";
+    public bool SharedName => Id == "snowbreak";
 
     public GameInfo(string id, string name, string badge, string processes, string aliases, string catalog = null)
     {
@@ -32,6 +32,7 @@ sealed class GameInfo
 
 static class GameRegistry
 {
+    // Only Windows games with a guide by UID 431073645. Keep examples in docs/games.md.
     public static readonly GameInfo[] All =
     {
         new GameInfo("genshin", "原神", "原神", "YuanShen|GenshinImpact", "Genshin Impact"),
@@ -39,29 +40,8 @@ static class GameRegistry
         new GameInfo("endfield", "明日方舟：终末地", "终末地", "Endfield", "明日方舟终末地|Arknights: Endfield", "终末地"),
         new GameInfo("zzz", "绝区零", "绝区零", "ZenlessZoneZero", "Zenless Zone Zero"),
         new GameInfo("hi3", "崩坏3", "崩坏3", "BH3", "崩坏三|Honkai Impact 3rd"),
-        new GameInfo("wuwa", "鸣潮", "鸣潮", "Client-Win64-Shipping", "鳴潮|Wuthering Waves"),
-        new GameInfo("pgr", "战双帕弥什", "战双", "PGR", "战双|Punishing: Gray Raven"),
-        new GameInfo("arknights", "明日方舟", "明日方舟", "Arknights", "Arknights"),
-        new GameInfo("nte", "异环", "异环", "HTGame", "異環|Neverness to Everness"),
         new GameInfo("tof", "幻塔", "幻塔", "QRSL", "Tower of Fantasy"),
-        new GameInfo("nikki", "无限暖暖", "无限暖暖", "X6Game-Win64-Shipping", "Infinity Nikki"),
         new GameInfo("snowbreak", "尘白禁区", "尘白", "Game", "塵白禁域|Snowbreak: Containment Zone|Snowbreak"),
-        new GameInfo("dna", "二重螺旋", "二重螺旋", "EM-Win64-Shipping", "Duet Night Abyss"),
-        new GameInfo("aether", "深空之眼", "深空之眼", "AetherGazer", "Aether Gazer"),
-        new GameInfo("reverse", "重返未来：1999", "重返未来", "reverse1999", "重返未来1999|Reverse: 1999"),
-        new GameInfo("gfl2", "少女前线2：追放", "少前2", "GF2_Exilium", "少女前线2|少前2追放|Girls' Frontline 2: Exilium"),
-        new GameInfo("nikke", "胜利女神：妮姬", "妮姬", "NIKKE", "胜利女神：新的希望|胜利女神|NIKKE"),
-        new GameInfo("bluearchive", "蔚蓝档案", "蔚蓝档案", "BlueArchive", "碧蓝档案|蔚藍檔案|Blue Archive"),
-        new GameInfo("onmyoji", "阴阳师", "阴阳师", "onmyoji", "Onmyoji"),
-        new GameInfo("p5x", "女神异闻录：夜幕魅影", "P5X", "P5X|P5XGame", "夜幕魅影|P5X"),
-        new GameInfo("uma", "赛马娘", "赛马娘", "umamusume|UmamusumePrettyDerby", "闪耀！优俊少女|ウマ娘|Umamusume: Pretty Derby"),
-        new GameInfo("hbr", "炽焰天穹", "炽焰天穹", "HeavenBurnsRed", "绯染天空|Heaven Burns Red"),
-        new GameInfo("limbus", "边狱巴士公司", "边狱巴士", "LimbusCompany", "Limbus Company"),
-        new GameInfo("bd2", "棕色尘埃2", "棕尘2", "BrownDust II", "棕色尘埃II|Brown Dust 2|棕色塵埃2"),
-        new GameInfo("starresonance", "星痕共鸣", "星痕共鸣", "StarASIA_STEAM|StarSEA_STEAM", "Blue Protocol: Star Resonance"),
-        new GameInfo("stella", "星塔旅人", "星塔旅人", "StellaSora", "Stella Sora"),
-        new GameInfo("shadowverse", "影之诗：Worlds Beyond", "影之诗", "ShadowverseWB", "Shadowverse: Worlds Beyond"),
-        new GameInfo("masterduel", "游戏王：大师决斗", "大师决斗", "masterduel", "游戏王MD|Yu-Gi-Oh! Master Duel"),
     };
 
     static readonly Dictionary<string, GameInfo> Processes = All
@@ -72,7 +52,7 @@ static class GameRegistry
     static readonly Dictionary<string, GameInfo> Titles = All
         .SelectMany(g => g.Titles.Select(t => new { t = Normalize(t), g }))
         .ToDictionary(x => x.t, x => x.g, StringComparer.OrdinalIgnoreCase);
-    // Prefer the longest name at the first match (明日方舟：终末地 before 明日方舟).
+    // Prefer the longest name at the first match.
     static readonly Regex GuideTitle = new Regex(String.Join("|", Titles.Keys.OrderByDescending(k => k.Length)
         .Select(Regex.Escape)), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
@@ -99,14 +79,13 @@ static class GameRegistry
         GameInfo named;
         if (Titles.TryGetValue(Normalize(title), out named) && named == game)
             return game;
-        // Neither "Game.exe" nor a generic Unreal client alone identifies a game.
+        // The generic name "Game.exe" alone does not identify Snowbreak.
         string image = (path ?? "").Replace('/', '\\');
-        string tail = game.Id == "wuwa" ? @"\Client\Binaries\Win64\Client-Win64-Shipping.exe" : @"\Game\Binaries\Win64\Game.exe";
+        const string tail = @"\Game\Binaries\Win64\Game.exe";
         if (!image.EndsWith(tail, StringComparison.OrdinalIgnoreCase))
             return null;
         var folders = image.Substring(0, image.Length - tail.Length).Split('\\');
-        string[] markers = game.Id == "wuwa" ? new[] { "鸣潮", "鳴潮", "Wuthering Waves", "Wuthering Waves Game", "WutheringWaves" }
-            : new[] { "尘白禁区", "尘白禁区国际服", "Snowbreak", "SnowbreakContainmentZone", "Snowbreak Containment Zone", "SeasunSnowBreak" };
+        string[] markers = new[] { "尘白禁区", "尘白禁区国际服", "Snowbreak", "SnowbreakContainmentZone", "Snowbreak Containment Zone", "SeasunSnowBreak" };
         return folders.Intersect(markers, StringComparer.OrdinalIgnoreCase).Any() ? game : null;
     }
 
