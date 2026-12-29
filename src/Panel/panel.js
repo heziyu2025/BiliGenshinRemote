@@ -1,12 +1,16 @@
 (() => {
   const key = '__yyGuideRemote2';
-  if (location.origin !== 'https://bilipc.bilibili.com' || location.pathname !== '/player.html')
+  const home = location.pathname === '/index.html';
+  if (location.origin !== 'https://bilipc.bilibili.com' || (!home && location.pathname !== '/player.html'))
     return 'wrong';
   window[key]?.remove();
   const host = document.createElement('div'),
     root = host.attachShadow({ mode: 'open' });
   host.id = 'yy-guide-tools';
+  host.classList.toggle('home', home);
   const icons = {
+    settings: '<path d="M4 5h16M4 12h16M4 19h16"/><g fill="var(--surface)"><circle cx="9" cy="5" r="2.5"/><circle cx="15" cy="12" r="2.5"/><circle cx="9" cy="19" r="2.5"/></g>',
+    update: '<path d="M20 5v5h-5M4 19v-5h5M5 9a7.5 7.5 0 0 1 14.5.5M19 15A7.5 7.5 0 0 1 4.5 14"/>',
     archive: '<path d="M3 4h18v4H3zM5 8v12h14V8M9 12h6"/>',
     finish: '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.7 2.7L16 9.3"/>',
     restore: '<path d="M4 10a8.3 8.3 0 1 1 2.2 8.1M4 4.5V10h5.5"/><path d="M12 8v4l3 2"/>',
@@ -72,8 +76,22 @@
     icon('archive') +
     '已完成<b></b></button><button id="finishGroup" type="button" hidden></button>' +
     btn('save', '保存当前定位点', 'save') +
+    btn('settings', '插件设置与更新', 'settings') +
     btn('close', '收起', 'close') +
     '</header>' +
+    '<div id="preferences" hidden>' +
+    '<div class="prefBlock"><div class="prefRow"><div><b id="build"></b><small id="updateStatus" role="status"></small></div>' +
+    '<button id="checkUpdate" class="prefAction">' + icon('update') + '<span>检查更新</span></button></div>' +
+    '<button id="download" class="prefAction" hidden>打开 GitHub 下载页</button>' +
+    '<div class="prefRow"><div><b>自动检查更新</b><small>每天查询 GitHub 正式版，仅提醒</small></div>' +
+    '<button role="switch" aria-label="自动检查更新" id="automatic"></button></div></div>' +
+    '<div class="prefBlock"><div class="prefRow"><div><b>游戏热键</b><small>End 暂停或继续 · Del 回退 · PgDn 快进</small></div>' +
+    '<button role="switch" aria-label="启用游戏热键" id="useKeys"></button></div>' +
+    '<div class="prefRow"><div><b id="privilege"></b><small>仅在热键无响应时申请管理员权限</small></div>' +
+    '<button id="grant" class="prefAction">申请权限</button></div></div>' +
+    '<div class="prefBlock"><div class="prefRow"><div><b id="installState"></b><small id="installNote"></small></div>' +
+    '<button id="setup" class="prefAction"></button></div></div>' +
+    '<p>连接仅限本机。其他本机程序可能访问已登录页面。完全退出 B 站可关闭端口。</p></div>' +
     '<div id="compact">' +
     btn('one', '1 号屏 · 恢复窗口', 'main') +
     btn('two', '2 号屏 · 界面最大化', 'second') +
@@ -105,6 +123,53 @@
   el('#one').append('恢复窗口');
   el('#two').append('界面最大化');
   el('#mini').hidden = true;
+  if (home) {
+    for (const id of ['one', 'two', 'compact', 'main', 'second', 'save']) el('#' + id).hidden = true;
+    el('#bar').setAttribute('aria-label', '攻略书签');
+  }
+  let prefs = null;
+  const preferences = el('#preferences');
+  el('#settings').hidden = true;
+  function paintSettings(state) {
+    if (!state) return;
+    prefs = state;
+    el('#settings').hidden = false;
+    el('#build').textContent = '原神攻略遥控器 v' + state.version;
+    el('#updateStatus').textContent = state.update;
+    el('#checkUpdate').disabled = !!state.checking;
+    el('#checkUpdate span').textContent = state.checking ? '检查中' : '检查更新';
+    el('#download').hidden = !state.latest;
+    el('#download').textContent = state.latest ? '前往 GitHub 下载 v' + state.latest : '';
+    host.classList.toggle('hasUpdate', !!state.latest);
+    el('#automatic').setAttribute('aria-checked', String(!!state.automatic));
+    el('#useKeys').setAttribute('aria-checked', String(!!state.hotkeys));
+    el('#grant').disabled = !!state.elevated;
+    el('#grant').textContent = state.elevated ? '已授权' : '申请权限';
+    el('#privilege').textContent = state.elevated ? '管理员热键' : '普通权限';
+    el('#installState').textContent = state.installed ? '已随 B 站启动' : '随 B 站启动';
+    el('#installNote').textContent = state.installed ? '卸载会还原快捷方式，保留攻略记录' : '备份并联动现有的 B 站快捷方式';
+    el('#setup').textContent = state.installed ? '卸载插件' : '启用联动';
+    el('#setup').classList.toggle('danger', !!state.installed);
+  }
+  function showPreferences(show) {
+    preferences.hidden = !show;
+    panel.classList.toggle('configuring', show);
+    el('#settings').setAttribute('aria-expanded', String(show));
+    if (show) {
+      el('#head strong').textContent = '插件设置';
+      el('#back').hidden = false;
+      el('#back').focus({ preventScroll: true });
+    } else {
+      dirty = true;
+      draw();
+    }
+    position();
+  }
+  el('#settings').onclick = () => showPreferences(true);
+  for (const [id, action] of Object.entries({
+    checkUpdate: 'check', automatic: 'auto', useKeys: 'keys', download: 'release', grant: 'admin',
+  })) el('#' + id).onclick = () => queue('setting', action);
+  el('#setup').onclick = () => queue('setting', prefs?.installed ? 'uninstall' : 'install');
   live.setAttribute('aria-controls', 'guides');
   live.setAttribute('aria-expanded', 'false');
   live.setAttribute('aria-haspopup', 'dialog');
@@ -571,6 +636,7 @@
     }
   }
   function back() {
+    if (!preferences.hidden) return showPreferences(false);
     if (editing) {
       editing = '';
       redraw();
@@ -851,7 +917,7 @@
     }
   }
   function draw() {
-    if (panel.hidden || !dirty) return;
+    if (panel.hidden || !dirty || !preferences.hidden) return;
     const local = scope();
     if (detail && !local.some((b) => b.bv === detail)) {
       input.value = homeQuery;
@@ -878,7 +944,7 @@
             ? '已完成'
             : '原神攻略遥控器';
     el('#head strong').title = book?.title || '';
-    el('#save').hidden = editMode;
+    el('#save').hidden = home || editMode;
     const completed = el('#completed'),
       totalDone = rows.filter((b) => b.completed).length;
     completed.hidden = editMode || !!detail || !!series || completedView;
@@ -1082,6 +1148,7 @@
   };
   function dismiss() {
     panel.hidden = true;
+    if (!preferences.hidden) showPreferences(false);
     live.setAttribute('aria-expanded', 'false');
     editing = '';
     el('#filters').hidden = true;
@@ -1160,7 +1227,7 @@
       back();
       return;
     }
-    if (!ours) return;
+    if (!ours || !preferences.hidden) return;
     if (e.key === 'Enter' && !e.isComposing) {
       if (root.activeElement === input) {
         e.preventDefault();
@@ -1192,8 +1259,32 @@
     'contextmenu',
   ])
     host.addEventListener(evt, (e) => e.stopPropagation());
+  // The main window positions its search field independently of the flex header.
+  // Position beside the visible field without resizing Bilibili's controls.
+  function layoutHome() {
+    const header = document.querySelector('.app_header');
+    const search = header?.querySelector('.header_search--input');
+    const tools = header?.querySelector('.app_header--right-btns, .app_header--right');
+    const anchor = search?.offsetWidth ? search : tools;
+    if (!header || !anchor || !anchor.offsetWidth || !document.body || document.fullscreenElement) {
+      host.remove();
+      return;
+    }
+    const box = anchor.getBoundingClientRect();
+    const bar = header.getBoundingClientRect();
+    if (host.parentElement !== document.body) document.body.appendChild(host);
+    host.classList.toggle('dark', document.documentElement.classList.contains('bili_dark'));
+    const top = Math.round(bar.top + (bar.height - 32) / 2);
+    const left = Math.round(box.left - (anchor === search ? 44 : 52));
+    host.style.left = left + 'px';
+    host.style.top = top + 'px';
+    host.hidden = left < bar.left || top < 0 || innerWidth < 340 || innerHeight < 260;
+    if (host.hidden && !panel.hidden) dismiss();
+    position();
+  }
   function layout() {
     if (disposed) return;
+    if (home) return layoutHome();
     const full = document.fullscreenElement;
     const right = document.querySelector('.app_player--header-right');
     const dest = full || right;
@@ -1228,7 +1319,7 @@
   };
   const blur = () => {
     if (root.activeElement) root.activeElement.blur();
-    if (miniSettings?.enabled && !panel.hidden && !editing) dismiss();
+    if (miniSettings?.enabled && !panel.hidden && !editing && preferences.hidden) dismiss();
   };
   window.addEventListener('blur', blur);
   document.addEventListener('pointermove', poke, true);
@@ -1241,6 +1332,10 @@
     else layout();
   }, 600);
   const api = {
+    show() {
+      if (panel.hidden) live.click();
+      return true;
+    },
     remove() {
       disposed = true;
       window.removeEventListener('blur', blur);
@@ -1257,7 +1352,7 @@
     poll(probe = false) {
       seen = Date.now();
       layout();
-      now = read();
+      now = home ? null : read();
       const own = now?.owner === '431073645';
       live.classList.toggle('tracking', own);
       live.dataset.tip = own ? '原神攻略遥控器 · P' + now.p + ' · ' + clock(now.sec) : '原神攻略遥控器';
@@ -1278,23 +1373,25 @@
       draw();
       return {
         now,
-        viewport: probe ? null : viewport(),
-        ended: !!video()?.ended,
+        viewport: home || probe ? null : viewport(),
+        ended: !home && !!video()?.ended,
         action: probe ? null : commands.shift(),
         routes: probe ? null : getRoutes(),
         showing: !panel.hidden,
         full: !!document.fullscreenElement,
       };
     },
-    update(data, second, message, badge, undo, settings) {
-      if (badge !== undefined) setSound(badge);
+    update(data, second, message, badge, undo, settings, plugin) {
+      if (!home && badge !== undefined) setSound(badge);
       receive(data);
-      setMini(second, settings);
+      if (!home) setMini(second, settings);
+      paintSettings(plugin);
       layout();
       if (message) notify(message, undo ? 5000 : 2100, undo || '');
       return true;
     },
     seek(bv, cid, seconds) {
+      if (home) return false;
       const n = read();
       if (n?.bv !== bv || n.cid !== cid || n.owner !== '431073645') return false;
       const v = video();
@@ -1309,7 +1406,7 @@
     },
   };
 
-  installCues(root, api);
+  if (!home) installCues(root, api);
   window[key] = api;
   layout();
   return 'ready';

@@ -1619,3 +1619,97 @@ button.mini svg {
     margin: 0;
   }
 }
+
+:host(.home) {
+  position: fixed;
+  color: var(--accent);
+}
+:host(.home) #bar:after { display: none; }
+:host(.home) #live { background: var(--hot); }
+:host(.home) #live:hover,
+:host(.home) #live[aria-expanded='true'] { background: var(--pink); color: #fff; }
+:host(.hasUpdate) #settings:before,
+:host(.hasUpdate) #live:before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pink);
+  box-shadow: 0 0 0 1px var(--surface);
+}
+#guides.configuring > :not(#head):not(#preferences):not(#msg),
+#guides.configuring #head > :not(#back):not(strong):not(#close) {
+  display: none !important;
+}
+#preferences {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 14px 12px;
+}
+.prefBlock {
+  border-radius: 11px;
+  background: var(--soft);
+  padding: 0 13px;
+  margin-bottom: 9px;
+}
+.prefRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 0;
+}
+.prefRow + .prefRow, #download[hidden] + .prefRow { border-top: 1px solid var(--line); }
+.prefRow b { font-weight: 600; }
+.prefRow small, #preferences p {
+  display: block;
+  line-height: 1.55;
+  color: var(--dim);
+  margin: 3px 0 0;
+  font-size: 12px;
+}
+#preferences p { margin: 4px; }
+.prefAction {
+  font-size: 12px;
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--accent);
+  gap: 5px;
+  padding: 6px 9px;
+  white-space: nowrap;
+}
+.prefAction svg { width: 15px; height: 15px; }
+.prefAction:hover:enabled { background: var(--hot); }
+#download { width: 100%; color: #fff; background: var(--accent); }
+:host(.dark) #download { color: #22131b; }
+#setup.danger { color: var(--dim); }
+#setup.danger:hover { color: var(--accent); }
+#preferences [role=switch] {
+  flex: none;
+  width: 36px;
+  height: 21px;
+  background: var(--hint);
+  border-radius: 18px;
+}
+#preferences [role=switch]::before {
+  content: '';
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fff;
+  transform: translateX(-7px);
+  transition: transform .14s;
+}
+#preferences [aria-checked=true] { background: var(--pink); }
+#preferences [aria-checked=true]::before { transform: translateX(7px); }
+@media (max-width: 410px) {
+  #head { gap: 3px; padding-inline: 12px; }
+  #head strong { font-size: 14px; }
+  #head #completed { padding-inline: 5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #preferences [role=switch]::before { transition: none; }
+}

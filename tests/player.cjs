@@ -731,6 +731,80 @@ async function singleScreen(page) {
   console.log('PASS single-screen toolbar, real video bounds, switching, disabled, ads, other authors and reconnecting a display');
 }
 
+async function homeWindow(page) {
+  await page.goto('https://bilipc.bilibili.com/index.html#/page/home/recommends');
+  const { ev, loc, click, shot, poll } = await mock(page);
+  await page.evaluate(() => {
+    // Includes a playable preview with a valid creator. Home must never treat it as playback.
+    const header = document.querySelector('.app_player--header');
+    header.className = 'app_header';
+    header.style.cssText = 'height:75px;display:flex;align-items:center;background:#171819';
+    header.innerHTML = '<div class="app_header--right" style="position:absolute;right:16px;display:flex;align-items:center">' +
+      '<div class="header_search--input" style="height:36px;width:min(36vw,300px);background:#292a2c;border-radius:6px"></div>' +
+      '<div class="app_header--right-btns" style="width:132px;text-align:center">—　 □　 ×</div></div>';
+  });
+  const state = { version: '3.0.0', installed: true, automatic: true, hotkeys: true,
+    latest: '3.1.0', update: '发现新版 v3.1.0' };
+  const publish = async data => page.evaluate(({data, state}) =>
+    window.__yyGuideRemote2.update(data, false, '', null, '', { enabled: true }, state), { data, state });
+  assert.equal(await ev(script), 'ready');
+  await publish(sample);
+  let snapshot = await poll();
+  assert.equal(snapshot.now, null);
+  assert.equal(snapshot.viewport, null);
+  assert.equal(snapshot.routes, null);
+  assert.equal(await ev('!!window.__yyGuideRemote2.cuesInstalled'), false);
+  assert.equal(await ev('window.__yyGuideRemote2.seek(window.fake.videoData.View.bvid,String(window.fake.cid),8)'), false);
+  assert(await loc('#live').isVisible());
+  for (const selector of ['#mini','#main','#second','#miniTools','#save']) assert(await loc(selector).isHidden());
+  const btn = await loc('#live').boundingBox();
+  const search = await page.locator('.header_search--input').boundingBox();
+  assert(btn.x + btn.width <= search.x && Math.abs(btn.y + btn.height/2 - search.y - search.height/2) < 2);
+  await click('#live');
+  await poll();
+  assert(await loc('.summary').first().isVisible());
+  assert(await loc('#save').isHidden());
+  await shot('home-menu');
+  await click('#settings');
+  assert(await loc('#preferences').isVisible());
+  assert(await loc('#download').isVisible());
+  assert(await loc('#query').isHidden());
+  await shot('home-settings');
+  for (const [selector, id] of [['#checkUpdate','check'],['#automatic','auto'],['#download','release'],
+      ['#grant','admin'],['#useKeys','keys'],['#setup','uninstall']]) {
+    await click(selector);
+    assert.deepEqual((await poll()).action, {op:'setting',id});
+  }
+  state.latest = null;
+  state.installed = false;
+  state.automatic = false;
+  await publish(null);
+  assert.equal(await loc('#automatic').getAttribute('aria-checked'),'false');
+  assert(await loc('#download').isHidden());
+  await click('#setup');
+  assert.equal((await poll()).action.id,'install');
+  await page.keyboard.press('Escape');
+  assert(await loc('#query').isVisible());
+  await click('.summary');
+  const command = (await poll()).action;
+  assert.equal(command.op,'resume');
+  assert(sample.list.some(b => b.pages.some(p => b.bv + '_' + p.cid === command.id)));
+  await ev('window.__yyGuideRemote2.show()');
+  await page.setViewportSize({width:490,height:420});
+  await poll();
+  await shot('home-narrow');
+  await ev('document.querySelector(".app_header").replaceWith(document.querySelector(".app_header").cloneNode(true))');
+  await poll();
+  assert.equal(await loc('#live').count(),1);
+  assert.equal(await ev(script),'ready');
+  assert.equal(await page.locator('#yy-guide-tools').count(),1);
+  await ev('window.__yyGuideRemote2.remove()');
+  assert.equal(await page.locator('#yy-guide-tools').count(),0);
+  await page.goto('https://bilipc.bilibili.com/other.html');
+  assert.equal(await ev(script), 'wrong');
+  console.log('PASS home-only header, settings, update indicator, no preview capture, resume, remount and removal');
+}
+
 async function main() {
   const browserNames = process.env.TEST_BROWSER ? [process.env.TEST_BROWSER] : ['chrome', 'msedge'];
   let browser;
@@ -747,6 +821,7 @@ async function main() {
     }
   }
   try {
+    await run(browser, homeWindow);
     await run(browser, singleScreen);
     await run(browser, recentui);
     await run(browser, cues);

@@ -34,10 +34,11 @@ npm ci --prefix tests --ignore-scripts --no-audit --no-fund
 | 路径 | 职责 |
 | --- | --- |
 | `src/App.cs`、`Desktop.cs` | 进程启动、系统热键、托盘和独立面板 |
+| `src/Shortcuts.cs`、`IntegrationUi.cs`、`Updates.cs` | 快捷方式备份与还原、启动权限、插件设置和正式版检查 |
 | `src/Games.cs`、`GameList.cs` | 游戏进程、标题别名、音量恢复文件名及名单查询窗口 |
 | `src/Player.cs`、`Screens.cs` | Windows 媒体会话、窗口操作与双屏移动 |
 | `src/Overlay.cs`、`OverlayUi.cs` | 单屏攻略小窗、视频区域、位置偏好与快捷键 |
-| `src/PageLink.cs`、`Guide.cs` | 本机连接校验、进度同步和播放页命令 |
+| `src/PageLink.cs`、`Guide.cs` | 本机连接校验、进度同步、主窗口和播放页命令 |
 | `src/PanelScripts.cs`、`src/Panel/` | 内嵌界面、样式、字幕时间轴和指令判断 |
 | `src/Catalog.cs`、`Storage.cs` | 攻略识别、分组、归档、备份与恢复 |
 | `src/AudioInterop.cs`、`GameVolume.cs`、`SoundUi.cs` | 游戏音频会话、音量恢复及状态通知 |

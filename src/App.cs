@@ -105,13 +105,13 @@ partial class Remote : Form
 
     static bool PanelOnly;
     Process worker;
-    bool requesting;
-    bool KeysAvailable
+    bool requesting, followClient;
+    int absentChecks;
+    bool KeysAvailable => !PanelOnly || WorkerRunning;
+    bool WorkerRunning
     {
         get
         {
-            if (!PanelOnly)
-                return true;
             try
             {
                 return worker != null && !worker.HasExited;
@@ -156,9 +156,25 @@ partial class Remote : Form
             return;
         }
 
+        if (args.Length == 1 && (args[0] == "--install-shared" || args[0] == "--restore-shared"))
+        {
+            Environment.ExitCode = Admin ? ClientShortcuts.Shared(args[0] == "--restore-shared") : 2;
+            return;
+        }
+
         if (Admin)
         {
-            MessageBox.Show("请普通双击启动遥控器。它会单独为游戏热键申请管理员权限。", NameText);
+            StartupIdentity.RestartNormally(args);
+            return;
+        }
+
+        bool launch = args.Contains("--bili");
+        bool background = args.Contains("--tray");
+        // A shared shortcut must behave like the stock shortcut for other Windows
+        // users and after revocation. Never start an elevated client or open a port then.
+        if (launch && !Guide.HasPermission(new LocalFile(Path.Combine(Guide.Folder, "integration.json"))))
+        {
+            LaunchClient(false);
             return;
         }
 
@@ -167,16 +183,26 @@ partial class Remote : Form
         {
             if (!first)
             {
-                ev.Set();
+                if (args.Contains("--setup")) Environment.ExitCode = 2;
+                else if (!background) ev.Set();
                 return;
             }
 
-            PanelOnly = !Admin;
-            if (PanelOnly)
-                allowHotkeys = new EventWaitHandle(true, EventResetMode.ManualReset, Signal(Process.GetCurrentProcess().Id));
+            PanelOnly = args.Contains("--panel-only");
+            var library = new Guide();
+            if (args.Contains("--setup"))
+            {
+                Environment.ExitCode = InitialSetup(library, true) ? 0 : 1;
+                return;
+            }
+            bool normal = !launch && !background && !args.Contains("--manage") && !PanelOnly;
+            if (normal && !InitialSetup(library, false))
+                return;
+            using (allowHotkeys = new EventWaitHandle(false, EventResetMode.ManualReset, Signal(Process.GetCurrentProcess().Id)))
             using (var app = new Remote(ev))
             {
-                app.guide = new Guide();
+                app.guide = library;
+                app.InitPlugin();
                 app.guide.Start();
                 try
                 {
@@ -185,10 +211,16 @@ partial class Remote : Form
                     if (keep != null)
                         int.TryParse(keep.Substring("--keep-volume=".Length), out keepPid);
                     app.StartVolume(keepPid);
-                    if (Array.IndexOf(args, "--tray") < 0)
-                        app.OpenPanel();
-                    if (PanelOnly && Array.IndexOf(args, "--panel-only") < 0)
-                        app.BeginInvoke(new Action(app.StartKeys));
+                    app.followClient = launch || normal;
+                    if (launch)
+                        app.StartClient();
+                    else if (!background)
+                    {
+                        if (args.Contains("--manage"))
+                            app.OpenPanel();
+                        else
+                            app.AttachClient();
+                    }
                     Application.Run();
                 }
                 finally
@@ -201,9 +233,11 @@ partial class Remote : Form
 
     async void StartKeys()
     {
-        if (requesting || KeysAvailable)
+        if (Worker || requesting || WorkerRunning)
             return;
         requesting = true;
+        if (!enabledMenu.Checked) enabledMenu.Checked = true;
+        allowHotkeys.Reset();
         var info = new ProcessStartInfo(Application.ExecutablePath, "--keys " + Process.GetCurrentProcess().Id)
         {
             UseShellExecute = true,
@@ -220,13 +254,17 @@ partial class Remote : Form
         {
             Log("未获得管理员热键权限");
             if (!quitting)
-                tray.ShowBalloonTip(4000, NameText, "未获得管理员权限。可从托盘菜单重试，攻略面板仍可用。", ToolTipIcon.Warning);
+                tray.ShowBalloonTip(4000, NameText, "未获得管理员权限。可从托盘菜单重试，内嵌书签仍可用。", ToolTipIcon.Warning);
         }
         finally
         {
             requesting = false;
             if (!quitting)
+            {
                 Sync(true);
+                if (WorkerRunning && enabledMenu.Checked) allowHotkeys.Set();
+                RefreshPlugin();
+            }
         }
     }
 
@@ -264,7 +302,7 @@ partial class Remote : Form
             if (i >= 0 && i < items.Count && RowAction(items[i], e.Location, records.GetItemRectangle(i)) == "")
                 Command("resume", items[i].Page.Id);
         };
-        menu.Items.Add("打开控制面板", null, (s, e) => OpenPanel());
+        menu.Items.Add("打开 B 站攻略书签", null, (s, e) => OpenBookmarks());
         menu.Items.Add(enabledMenu);
         menu.Items.Add(volumeItem);
         menu.Items.Add("支持的游戏  ·  " + GameRegistry.All.Length + " 款", null, (s, e) => ShowGames());
@@ -277,11 +315,12 @@ partial class Remote : Form
             if (r != null)
                 Command("resume", r.Id);
             else
-                OpenPanel();
+                OpenBookmarks();
         });
         menu.Items.Add(new ToolStripSeparator());
-        if (PanelOnly)
-            menu.Items.Add("重新申请管理员权限", null, (s, e) => StartKeys());
+        if (!Worker)
+            menu.Items.Add("游戏热键无响应？申请管理员权限", null, (s, e) => StartKeys());
+        PluginMenu();
         if (!Worker)
             menu.Items.Add("关闭内嵌连接", null, (s, e) =>
             {
@@ -309,17 +348,22 @@ partial class Remote : Form
         menu.Items.Add("退出", null, (s, e) => Quit());
         enabledMenu.CheckedChanged += (s, e) =>
         {
-            if (PanelOnly)
+            if (!Worker)
             {
-                if (enabledMenu.Checked)
-                    allowHotkeys.Set();
-                else
-                    allowHotkeys.Reset();
+                if (enabledMenu.Checked) PanelOnly = false;
+                if (enabledMenu.Checked && WorkerRunning) allowHotkeys.Set();
+                else allowHotkeys.Reset();
+                if (updates != null && !PanelOnly && updates.Settings.hotkeys != enabledMenu.Checked)
+                {
+                    updates.Settings.hotkeys = enabledMenu.Checked;
+                    if (!updates.Save()) Say("未能保存热键设置");
+                }
+                RefreshPlugin();
             }
 
             Sync(true);
         };
-        startup.Checked = StartsWithWindows();
+        if (!Worker) startup.Checked = StartsWithWindows();
         startup.Click += (s, e) => ChangeStartup();
         tray.Icon = Icon;
         tray.ContextMenuStrip = menu;
@@ -327,7 +371,7 @@ partial class Remote : Form
         tray.MouseClick += (s, e) =>
         {
             if (e.Button == MouseButtons.Left)
-                OpenPanel();
+                OpenBookmarks();
         };
         tray.Visible = !Worker;
         FormClosing += (s, e) =>
@@ -361,6 +405,7 @@ partial class Remote : Form
             if (!quitting)
                 Sync(true);
         };
+        if (Worker || PanelOnly) enabledMenu.Checked = Worker && allowHotkeys.WaitOne(0);
         h = Handle;
         onFocus = (hook, type, hwnd, obj, child, thread, time) =>
         {
@@ -384,8 +429,24 @@ partial class Remote : Form
             }
             else
             {
-                if (showRequest.WaitOne(0))
-                    OpenPanel();
+                if (showRequest.WaitOne(0)) StartClient();
+                if (worker != null && !WorkerRunning)
+                {
+                    worker.Dispose();
+                    worker = null;
+                    Sync(true);
+                    RefreshPlugin();
+                }
+                PeriodicCheck();
+                if (followClient && !settingsBusy && !requesting && ticks % 8 == 0)
+                {
+                    absentChecks = ClientRunning() ? 0 : absentChecks + 1;
+                    if (absentChecks >= 3)
+                    {
+                        Quit();
+                        return;
+                    }
+                }
                 if (guide != null)
                 {
                     RefreshGuide();
@@ -402,7 +463,7 @@ partial class Remote : Form
                 hint.Text = defaultHint;
         };
         scan.Tick += (s, e) => PollKeys();
-        Log(Application.ProductVersion + " 启动 / " + (Worker ? "管理员热键" : PanelOnly ? "普通面板" : "管理员"));
+        Log(Application.ProductVersion + " 启动 / " + (Worker ? "管理员热键" : PanelOnly ? "仅面板" : "普通权限"));
         Sync(true);
         tick.Start();
     }
@@ -418,7 +479,7 @@ partial class Remote : Form
     bool ConfirmIntegration(bool launch)
     {
         var action = launch ? "以普通权限启动 B 站，开启仅限本机的临时调试端口。" : "连接当前 B 站客户端已开启的本机调试端口。";
-        var detail = "\n\n将读取影月月攻略的进度和字幕，把本地攻略列表送到播放页以显示菜单。其他本机程序也可能接触已登录页面。\n\n允许后会记住此选择。可从本工具托盘关闭连接。完全退出 B 站才能关闭端口。";
+        var detail = "\n\n将读取影月月攻略的进度和字幕，把本地攻略列表送到主窗口和播放页以显示菜单。其他本机程序也可能接触已登录页面。\n\n允许后会记住此选择。可从本工具托盘关闭连接。完全退出 B 站才能关闭端口。";
         if (MessageBox.Show(this, action + detail, "允许连接 B 站？", MessageBoxButtons.OKCancel, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) != DialogResult.OK)
             return false;
         if (guide.SetIntegration(true))
@@ -427,52 +488,80 @@ partial class Remote : Form
         return false;
     }
 
-    void AttachClient()
+    static bool ClientRunning()
     {
-        if (guide == null)
-            return;
-        if (guide.Online)
-        {
-            Say("已连接当前 B 站客户端，完全退出客户端后调试端口关闭。");
-            return;
-        }
-
-        if (PageLink.Available())
-        {
-            if (!guide.IntegrationEnabled && ConfirmIntegration(false))
-                Say("已允许连接，请打开 B 站播放窗口");
-            else if (guide.IntegrationEnabled)
-                Say("正在等待 B 站播放窗口");
-            return;
-        }
-
+        int session;
+        using (var self = Process.GetCurrentProcess()) session = self.SessionId;
         var clients = Process.GetProcessesByName("哔哩哔哩");
-        foreach (var client in clients)
-            client.Dispose();
-        if (clients.Length != 0)
-        {
-            MessageBox.Show(this, "请从 B 站托盘菜单完全退出客户端，再点「连接 B 站」。如果刚刚启动，请等待几秒。", NameText);
-            return;
-        }
-
-        var exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "bilibili", "哔哩哔哩.exe");
-        if (!File.Exists(exe))
-        {
-            Say("没有找到已安装的 B 站客户端");
-            return;
-        }
-
-        if (!ConfirmIntegration(true))
-            return;
         try
         {
-            Process.Start(new ProcessStartInfo(exe, "--remote-debugging-port=0 --remote-debugging-address=127.0.0.1") { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
-            Say("正在启动 B 站并连接播放器…");
+            foreach (var p in clients)
+            {
+                try { if (p.SessionId == session && !p.HasExited) return true; }
+                catch (InvalidOperationException) { }
+            }
+            return false;
         }
-        catch
+        finally { foreach (var p in clients) p.Dispose(); }
+    }
+
+    internal static ProcessStartInfo ClientStartInfo(bool embedded)
+    {
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "bilibili");
+        var exe = Path.Combine(dir, "哔哩哔哩.exe");
+        var args = embedded ? "--remote-debugging-port=0 --remote-debugging-address=127.0.0.1" : "";
+        return new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = dir };
+    }
+
+    // A second Electron startup with port=0 overwrites the active instance's
+    // DevToolsActivePort before the second process exits. Only cold-start with it.
+    internal static bool NeedsPort(bool allowed, bool running) => allowed && !running;
+
+    static void LaunchClient(bool embedded)
+    {
+        try
         {
-            Say("B 站启动失败");
+            using (Process.Start(ClientStartInfo(embedded))) { }
         }
+        catch (Exception)
+        {
+            MessageBox.Show("无法启动 B 站，请检查哔哩哔哩桌面客户端的安装位置。", NameText);
+        }
+    }
+
+    void StartClient()
+    {
+        absentChecks = 0;
+        bool running = ClientRunning();
+        // Re-running the official binary activates the existing Electron instance.
+        LaunchClient(NeedsPort(guide.IntegrationEnabled, running));
+        if (running && guide.IntegrationEnabled && !PageLink.Available())
+            Say("若书签未出现，请从 B 站托盘完全退出，再用联动快捷方式打开。");
+    }
+
+    void OpenBookmarks()
+    {
+        if (!guide.Online)
+        {
+            AttachClient();
+            return;
+        }
+        StartClient();
+        guide.Request("show");
+    }
+
+    void AttachClient()
+    {
+        if (guide == null) return;
+        bool available = PageLink.Available();
+        if (!available && ClientRunning())
+        {
+            Say("请从 B 站托盘完全退出，再用联动快捷方式打开，或点击遥控器托盘图标。");
+            return;
+        }
+        if (!guide.IntegrationEnabled && !ConfirmIntegration(!available))
+            return;
+        if (!available) StartClient();
     }
 
     void Command(string op, string id = "")
@@ -550,7 +639,7 @@ partial class Remote : Form
         inGame = game != null;
         if (!inGame && !Worker)
             ResetOverlay();
-        bool active = !PanelOnly && enabledMenu.Checked && inGame;
+        bool active = (Worker || (!PanelOnly && !WorkerRunning)) && enabledMenu.Checked && inGame;
         var failed = new List<string>();
         for (int i = 0; i < 3; i++)
         {
@@ -569,6 +658,8 @@ partial class Remote : Form
         }
 
         string err = String.Join("、", failed);
+        if (!Worker && err != "" && lastError != err && tray.Visible)
+            tray.ShowBalloonTip(3500, NameText, err + " 注册失败。若按键无响应，可在书签设置中申请热键权限。", ToolTipIcon.Warning);
         if (scan.Enabled != active || lastError != err)
         {
             Log(active ? game + " / " + (err == "" ? "三键已注册" : "注册冲突 " + err) + " / 备用检测已开" : "退出游戏前台或热键已停用");
@@ -577,7 +668,7 @@ partial class Remote : Form
         }
 
         lastError = err;
-        status.Text = !KeysAvailable ? "面板可用  ·  等待管理员热键服务" : !enabledMenu.Checked ? "已停用热键，可在托盘菜单中恢复" : !inGame ? "待命中  ·  切到支持的游戏后自动启用热键" : err != "" ? err + " 使用备用检测" : "热键已启用  ·  " + game + "在前台";
+        status.Text = !KeysAvailable ? "仅面板模式" : !enabledMenu.Checked ? "已停用热键，可在托盘菜单中恢复" : !inGame ? "待命中  ·  切到支持的游戏后自动启用热键" : err != "" ? err + " 使用备用检测" : "热键已启用  ·  " + game + "在前台";
         RefreshTrayText();
     }
 
@@ -711,6 +802,7 @@ partial class Remote : Form
         overlay = null;
         overlayChoices.Dispose();
         StopVolume();
+        if (!Worker) allowHotkeys?.Reset();
         guide?.Stop();
         scan.Stop();
         scan.Dispose();

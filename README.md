@@ -2,7 +2,7 @@
 
 原神攻略遥控器（BiliGenshinRemote）是一款 Windows 工具，让你在游戏里用快捷键控制哔哩哔哩桌面客户端。跟着「你的影月月」跑攻略时，还能保存每个分 P 的进度，在清怪、对话等指令结束时自动暂停。
 
-**[下载 Windows x64 版 EXE（v2.8.3）](https://github.com/heziyu2025/BiliGenshinRemote/releases/download/v2.8.3/BiliGenshinRemote-2.8.3-win-x64.exe)** · [版本说明](https://github.com/heziyu2025/BiliGenshinRemote/releases/tag/v2.8.3) · [支持的游戏及攻略示例](docs/games.md)
+**[下载 Windows x64 版 EXE（v3.0.0）](https://github.com/heziyu2025/BiliGenshinRemote/releases/download/v3.0.0/BiliGenshinRemote-3.0.0-win-x64.exe)** · [版本说明](https://github.com/heziyu2025/BiliGenshinRemote/releases/tag/v3.0.0) · [支持的游戏及攻略示例](docs/games.md)
 
 **支持的游戏**　原神、崩坏：星穹铁道、明日方舟：终末地、绝区零、崩坏3、幻塔、尘白禁区。右键托盘图标可搜索名单和检测进程。适用于表中列出的 Windows 客户端，不包括模拟器和云游戏。
 
@@ -18,10 +18,12 @@
 
 ## 快速使用
 
-1. 从本仓库的发布页下载 EXE，普通双击即可运行，无需安装。升级前请从托盘退出旧版。程序未做数字签名，Windows 可能提示未知发布者。需要游戏热键时，确认 Windows 为热键进程弹出的管理员授权。只用面板可取消授权，或启动时传入 `--panel-only`。
-2. 如需攻略功能，从 B 站托盘完全退出客户端，在遥控器里点 **连接 B 站**。阅读提示后再确认。首次使用默认不连接播放页。
-3. 在 B 站播放攻略，点击顶栏的书签图标。勾选 **清怪** 或 **对话/剧情** 后，右侧会显示下一处暂停时间。可以单独关闭其中任何一项。
-4. 只有一个屏幕时，**不要最小化 B 站播放窗口**。切回游戏，攻略会显示在右上角，鼠标可以穿透小窗。位置和大小可在书签菜单里调整。如果独占全屏挡住小窗，试试无边框窗口模式。
+**从旧版升级**　已有的分 P 进度、收藏和归档会保留。首次启用时请确认 B 站桌面客户端安装在默认位置 `%ProgramFiles%\bilibili\哔哩哔哩.exe`。
+
+1. 从托盘完全退出 B 站和旧版遥控器。若旧版勾选过登录启动，请先取消。双击新版 EXE，阅读提示后选「是」，确认 Windows 安装授权。程序未做数字签名，Windows 可能提示未知发布者。选「否」只在本次运行中连接，不改快捷方式。
+2. 以后直接从已联动的 B 站桌面、开始菜单或任务栏图标启动。主窗口搜索框旁和播放窗口顶栏都有书签，不会另弹遥控器窗口。完全退出 B 站后，遥控器也会退出。
+3. 在主窗口书签里搜索或续看，播放页书签可分别开关 **清怪** 和 **对话/剧情**。单屏时保持播放窗口未最小化，切回游戏即可看到可穿透的小窗。
+4. 点书签里的齿轮可检查更新、设置热键或卸载联动。默认每天检查 GitHub 正式版，仅提醒。热键默认使用普通权限，遇到无响应时再点「申请权限」。
 
 > **连接前请知悉**　内嵌功能会使用仅监听本机的临时调试端口。本机其他程序也可能接触已登录的客户端页面。遥控器托盘的「关闭内嵌连接」会撤销连接许可。完全退出 B 站客户端才会关闭其调试端口。详见 [权限与数据说明](SECURITY.md)。
 
@@ -44,7 +46,7 @@
 
 ## 从源码构建
 
-运行环境为 Windows x64、.NET Framework 4.8 和哔哩哔哩桌面客户端。建议在 Windows 10 1809 或更新版本上使用。连接按钮默认查找 `%ProgramFiles%\bilibili\哔哩哔哩.exe`。
+运行环境为 Windows x64、.NET Framework 4.8 和哔哩哔哩桌面客户端。建议在 Windows 10 1809 或更新版本上使用。启动联动适用于默认安装位置 `%ProgramFiles%\bilibili\哔哩哔哩.exe`。
 
 构建需要 Visual Studio 2022 或相应 Build Tools 的 .NET 桌面开发工具、.NET Framework 4.8 Targeting Pack 和 Windows SDK 10.0.17763 或更高版本。用 PowerShell 在仓库根目录执行以下命令。
 

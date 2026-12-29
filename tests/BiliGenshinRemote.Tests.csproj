@@ -13,12 +13,13 @@
       <Project>{235C3F50-6C93-41B0-BA15-B58C0F35E9DB}</Project>
       <Name>BiliGenshinRemote</Name>
     </ProjectReference>
+    <Reference Include="Microsoft.CSharp" />
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Web.Extensions" />
-    <Compile Include="TestRunner.cs;ArchiveTest.cs;GameTests.cs;LibraryTests.cs;QuestTest.cs;MultiSoundTest.cs;OverlayTests.cs;SoundTests.cs" />
+    <Compile Include="TestRunner.cs;IntegrationTests.cs;ArchiveTest.cs;GameTests.cs;LibraryTests.cs;QuestTest.cs;MultiSoundTest.cs;OverlayTests.cs;SoundTests.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

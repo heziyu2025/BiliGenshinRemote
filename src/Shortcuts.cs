@@ -1,0 +1,247 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Windows.Forms;
+
+internal static class ClientShortcuts
+{
+    internal static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "BiliGenshinRemote");
+    internal static readonly string Installed = Path.Combine(Root, "原神攻略遥控器.exe");
+    internal static string Client => Remote.ClientStartInfo(false).FileName;
+    internal static string Pin => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\哔哩哔哩.lnk");
+    internal static string PinBackup => Path.Combine(Guide.Folder, "Originals", "Taskbar.lnk");
+
+    internal static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    internal static bool Stock(string target, string args) => Same(target, Client) && string.IsNullOrWhiteSpace(args);
+    internal static bool Linked(string target, string args) => Same(target, Installed) && args == "--bili";
+    internal static bool IsInstalled => File.Exists(Installed);
+    internal static bool Current => Same(Application.ExecutablePath, Installed);
+    internal static string Version => typeof(Remote).Assembly.GetName().Version.ToString(3);
+
+    // Explicit, fixed paths only. Elevated setup never follows a user-supplied path.
+    static void CheckPath(string path)
+    {
+        if ((Directory.Exists(path) || File.Exists(path)) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("快捷方式或目录为重解析点，已停止。");
+    }
+
+    static void EnsureFolder(string path)
+    {
+        CheckPath(path);
+        Directory.CreateDirectory(path);
+        CheckPath(path);
+    }
+
+    static void AtomicCopy(string source, string destination)
+    {
+        CheckPath(source);
+        CheckPath(destination);
+        string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        File.Copy(source, temporary);
+        try
+        {
+            if (File.Exists(destination))
+                File.Replace(temporary, destination, null);
+            else
+                File.Move(temporary, destination);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+
+    internal static bool Change(string path, string backup, bool restore, bool preview = false)
+    {
+        if (!File.Exists(path)) return false;
+        CheckPath(path);
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
+        dynamic shortcut = shell.CreateShortcut(path);
+        try
+        {
+            string target = shortcut.TargetPath, args = shortcut.Arguments;
+            if (restore ? !Linked(target, args) : !Stock(target, args)) return false;
+            if (preview) return true;
+            EnsureFolder(Path.GetDirectoryName(backup));
+            CheckPath(backup);
+            if (!File.Exists(backup))
+            {
+                if (restore) throw new IOException("找不到原快捷方式备份。");
+                File.Copy(path, backup);
+            }
+            dynamic original = shell.CreateShortcut(backup);
+            try
+            {
+                if (!Stock(original.TargetPath, original.Arguments))
+                    throw new IOException("快捷方式备份与 B 站不匹配。");
+            }
+            finally { Marshal.FinalReleaseComObject(original); }
+            if (restore)
+                AtomicCopy(backup, path);
+            else
+            {
+                // Start with a copy to retain the Bilibili AppUserModelID and pin metadata.
+                string temp = Path.Combine(Path.GetDirectoryName(path), Guid.NewGuid().ToString("N") + ".lnk");
+                File.Copy(path, temp);
+                try
+                {
+                    dynamic edited = shell.CreateShortcut(temp);
+                    try
+                    {
+                        edited.TargetPath = Installed;
+                        edited.WorkingDirectory = Root;
+                        edited.Arguments = "--bili";
+                        edited.IconLocation = Client + ",0";
+                        edited.Description = "哔哩哔哩 · 原神攻略遥控器";
+                        edited.Save();
+                    }
+                    finally { Marshal.FinalReleaseComObject(edited); }
+                    File.Replace(temp, path, null);
+                }
+                finally { if (File.Exists(temp)) File.Delete(temp); }
+            }
+            return true;
+        }
+        finally
+        {
+            Marshal.FinalReleaseComObject(shortcut);
+            Marshal.FinalReleaseComObject(shell);
+        }
+    }
+
+    static IEnumerable<KeyValuePair<string, string>> Common()
+    {
+        string originals = Path.Combine(Root, "Originals");
+        yield return new KeyValuePair<string, string>(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "哔哩哔哩.lnk"), Path.Combine(originals, "Desktop.lnk"));
+        yield return new KeyValuePair<string, string>(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "哔哩哔哩.lnk"), Path.Combine(originals, "StartMenu.lnk"));
+    }
+
+    // Only the protected install folder and the two public shortcuts are handled here.
+    internal static int Shared(bool restore)
+    {
+        try
+        {
+            if (!restore && !File.Exists(Client)) return 3;
+            EnsureFolder(Root);
+            CheckPath(Installed);
+            if (!restore && !Current)
+            {
+                if (File.Exists(Installed) && FileVersionInfo.GetVersionInfo(Installed).ProductName != Application.ProductName)
+                    return 4;
+                AtomicCopy(Application.ExecutablePath, Installed);
+            }
+            var changed = new List<KeyValuePair<string, string>>();
+            try
+            {
+                foreach (var pair in Common())
+                    if (Change(pair.Key, pair.Value, restore)) changed.Add(pair);
+            }
+            catch
+            {
+                foreach (var pair in changed) Change(pair.Key, pair.Value, !restore);
+                throw;
+            }
+            if (restore && File.Exists(Installed))
+            {
+                if (FileVersionInfo.GetVersionInfo(Installed).ProductName != Application.ProductName) return 4;
+                // The running copy may be locked. Never queue deletion of a future installation.
+                try { File.Delete(Installed); }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    var retired = Path.Combine(Root, "retired-" + Guid.NewGuid().ToString("N") + ".exe");
+                    File.Move(Installed, retired);
+                    if (!MoveFileEx(retired, null, 4)) return 5;
+                }
+            }
+            return 0;
+        }
+        catch (Exception) { return 2; }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool MoveFileEx(string from, string to, int flags);
+
+    internal static bool UserLink(bool restore)
+    {
+        return Change(Pin, PinBackup, restore);
+    }
+
+    internal static int Configure(bool restore)
+    {
+        bool pinRestored = false;
+        try
+        {
+            if (restore) pinRestored = UserLink(true);
+            var info = new ProcessStartInfo(Application.ExecutablePath, restore ? "--restore-shared" : "--install-shared")
+            {
+                UseShellExecute = true, Verb = "runas", WorkingDirectory = Application.StartupPath
+            };
+            using (var child = Process.Start(info))
+            {
+                child.WaitForExit();
+                if (child.ExitCode != 0)
+                {
+                    if (pinRestored && IsInstalled && child.ExitCode != 5) UserLink(false);
+                    return child.ExitCode;
+                }
+            }
+            if (!restore)
+            {
+                try { UserLink(false); }
+                catch (Exception) { return 6; }
+            }
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            if (pinRestored && IsInstalled)
+                try { UserLink(false); } catch (Exception) { }
+            var win = ex as System.ComponentModel.Win32Exception;
+            return win != null && win.NativeErrorCode == 1223 ? 1 : 2;
+        }
+    }
+}
+
+internal static class StartupIdentity
+{
+    [DllImport("advapi32.dll", SetLastError = true)]
+    static extern bool GetTokenInformation(IntPtr handle, int type, out int value, int size, out int returned);
+
+    internal static string SafeArguments(string[] args)
+    {
+        var safe = new List<string> { "--from-explorer" };
+        foreach (var flag in new[] { "--bili", "--tray", "--manage", "--panel-only", "--setup" })
+            if (Array.IndexOf(args, flag) >= 0) safe.Add(flag);
+        return string.Join(" ", safe);
+    }
+
+    internal static void RestartNormally(string[] args)
+    {
+        int kind, size;
+        using (var identity = WindowsIdentity.GetCurrent())
+        {
+            if (!GetTokenInformation(identity.Token, 18, out kind, sizeof(int), out size) || kind != 2)
+            {
+                MessageBox.Show("当前 Windows 桌面没有可用的普通权限会话。常见于内置管理员账户或关闭了 UAC 的系统。请使用标准用户桌面，或恢复 UAC 后重新登录。为保护登录信息，未以高权限连接 B 站。", "原神攻略遥控器");
+                return;
+            }
+        }
+        if (Array.IndexOf(args, "--from-explorer") < 0)
+        {
+            try
+            {
+                // Ask the desktop's existing Explorer instance, not a second elevated process.
+                dynamic all = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39"), true));
+                object desktop = 0, root = null;
+                int hwnd;
+                dynamic explorer = all.FindWindowSW(ref desktop, ref root, 8, out hwnd, 1);
+                explorer.Document.Application.ShellExecute(Application.ExecutablePath,
+                    SafeArguments(args), Application.StartupPath, "open", 1);
+                return;
+            }
+            catch (Exception) { }
+        }
+        MessageBox.Show("无法切换到普通权限。请检查 EXE 属性中的「兼容性」和快捷方式的「高级」，取消「以管理员身份运行」。再从 Windows 资源管理器打开程序。", "原神攻略遥控器");
+    }
+}

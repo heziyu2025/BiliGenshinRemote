@@ -894,7 +894,7 @@ partial class Remote
         if (!Visible)
             return;
         undoButton.Visible = guide.Undo?.Active == true;
-        perm.Text = KeysAvailable ? "管理员热键已就绪" : requesting ? "等待管理员授权" : "点击授权热键";
+        perm.Text = requesting ? "等待管理员授权" : WorkerRunning ? "管理员热键已就绪" : !PanelOnly ? "普通权限热键" : "仅面板模式";
         perm.ForeColor = KeysAvailable ? Color.FromArgb(17, 118, 100) : Art.Pink;
         bool online = guide.Online;
         if (connect.Symbol != (online ? "connected" : "link"))

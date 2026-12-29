@@ -94,6 +94,7 @@ internal static class TestRunner
             Environment.CurrentDirectory = temp;
             WriteExamples();
             VerifyConnectionPolicy();
+            IntegrationTests.Run();
             GameTests.Run();
             OverlayTests.Run();
             LibraryTests.Run();

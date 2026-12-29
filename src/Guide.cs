@@ -9,6 +9,7 @@ using System.Windows.Forms;
 
 class GuideCommand
 {
+    [ScriptIgnore] public bool FromHome { get; set; }
     public string alias { get; set; }
     public string folder { get; set; }
     public string op { get; set; }
@@ -60,6 +61,14 @@ class Guide
     volatile bool allowIntegration;
     public bool IntegrationEnabled => allowIntegration;
 
+    internal static bool HasPermission(LocalFile preference)
+    {
+        var pref = preference.Read<ConnectionPreference>(x => true);
+        return pref.Length == 1 && pref[0].enabled && String.IsNullOrEmpty(preference.Warning);
+    }
+
+    internal void AllowOnce() => allowIntegration = true;
+
     public bool SetIntegration(bool enabled)
     {
         try
@@ -82,7 +91,6 @@ class Guide
     public readonly OverlaySettings Overlay;
     public volatile VideoArea Preview;
     internal volatile string DisplayedGuide;
-    OverlayOptions sentOverlay;
     int metaVersion = -1, uiVersion = 0;
     void Rebuild()
     {
@@ -130,18 +138,42 @@ class Guide
     public volatile int GuideTick;
     public volatile SoundBadge Sound = null;
     public Action<string> ToggleSound = null;
-    SoundBadge previousSound;
+    public Action<string> SettingCommand;
+    public volatile PluginSettings Settings;
     public readonly ConcurrentQueue<GuideCommand> commands = new ConcurrentQueue<GuideCommand>();
     readonly JavaScriptSerializer json = new JavaScriptSerializer
     {
         MaxJsonLength = 16777216
     };
     readonly string panel;
-    PageLink player;
-    int sent = -1, displayed = -1;
-    Book[] published;
-    bool priorOpen;
-    bool two;
+    // Both documents can be recreated independently while the library stays alive.
+    sealed class Surface
+    {
+        public readonly string Page;
+        public PageLink Link;
+        public DateTime Retry;
+        public int Sent = -1;
+        public Book[] Published;
+        public bool Showing, Two;
+        public SoundBadge Sound;
+        public OverlayOptions Overlay;
+        public PluginSettings Settings;
+
+        public Surface(string page) { Page = page; }
+
+        public void Disconnect()
+        {
+            Link?.Dispose();
+            Link = null;
+            Showing = false;
+            Published = null;
+            Sent = -1;
+            Retry = DateTime.UtcNow.AddMilliseconds(950);
+        }
+    }
+
+    readonly Surface home = new Surface("index"), watch = new Surface("player");
+    int displayed = -1;
     string feedback = "", feedbackUndo = "";
     Task loop;
     public Guide(string path = null)
@@ -149,9 +181,7 @@ class Guide
         monitors = new PlayerScreens(path == null ? Folder : Path.GetDirectoryName(Path.GetFullPath(path)));
         Overlay = new OverlaySettings(path == null ? Path.Combine(Folder, "overlay.json") : path + ".overlay.json");
         preference = new LocalFile(path == null ? Path.Combine(Folder, "integration.json") : path + ".integration.json");
-        var pref = preference.Read<ConnectionPreference>(x => true);
-        // A missing or corrupted permission always requires fresh confirmation.
-        allowIntegration = pref.Length == 1 && pref[0].enabled && String.IsNullOrEmpty(preference.Warning);
+        allowIntegration = HasPermission(preference);
         Library = new Library(path ?? Path.Combine(Folder, "guides.json"));
         categories = new Categories(path == null ? Path.Combine(Folder, "categories.json") : path + ".categories.json");
         Rebuild();
@@ -215,44 +245,45 @@ class Guide
             await Task.Delay(100);
     }
 
+    async Task Remove(Surface view)
+    {
+        if (view.Link == null) return;
+        try { await view.Link.Eval(K + "?.remove()"); }
+        catch (Exception) { /* The window may already be gone. */ }
+        finally { view.Disconnect(); }
+    }
+
     async Task Run()
     {
         while (!Stopping)
         {
-            if (!allowIntegration)
-            {
-                await Offline("本地模式  ·  点「连接 B 站」使用攻略面板");
-                continue;
-            }
-
             try
             {
-                using (player = new PageLink())
+                if (!allowIntegration)
                 {
-                    await player.Connect("player");
-                    if (!allowIntegration || Stopping)
-                        continue;
-                    await Install();
-                    while (!Stopping && allowIntegration)
-                    {
-                        await Tick();
-                        for (int i = 0; i < (priorOpen ? 3 : 5) && !Stopping && commands.IsEmpty; i++)
-                            await Task.Delay(55);
-                    }
-
-                    await player.Eval(K + "?.remove()");
+                    await Task.WhenAll(Remove(home), Remove(watch));
+                    Library.Flush();
+                    await Offline("内嵌连接已关闭");
+                    continue;
                 }
+                if (home.Link == null && watch.Link == null && !PageLink.Available())
+                {
+                    await Offline("等待 B 站启动");
+                    continue;
+                }
+                await Tick();
+                for (int i = 0; i < (watch.Showing || home.Showing ? 3 : 5) &&
+                    !Stopping && allowIntegration && commands.IsEmpty; i++)
+                    await Task.Delay(55);
             }
-            catch (Exception ex)
-            {
-                await Offline(ex is InvalidOperationException ? "等待 B 站播放页就绪" : "未连接内嵌面板，请点「连接 B 站」");
-            }
-            finally
+            catch (Exception)
             {
                 Library.Flush();
+                await Offline("等待 B 站窗口就绪");
             }
         }
 
+        await Task.WhenAll(Remove(home), Remove(watch));
         GuideCommand last;
         while (commands.TryDequeue(out last))
         {
@@ -265,9 +296,10 @@ class Guide
         Library.Flush();
     }
 
-    object Delta()
+    object Delta(Surface view)
     {
         var current = Books;
+        var published = view.Published;
         var changed = published == null ? current : current.Except(published).ToArray();
         var delta = new
         {
@@ -275,28 +307,40 @@ class Guide
             list = changed.Select(b => b.Panel()).ToArray(),
             order = current.Select(b => b.bv).ToArray()
         };
-        published = current;
+        view.Published = current;
         return delta;
     }
 
-    async Task Push(GuideState s)
+    async Task Push(Surface view, GuideState state, bool reply)
     {
-        bool multi = Screen.AllScreens.Length > 1;
-        bool open = s.showing && !priorOpen;
-        priorOpen = s.showing;
-        var sound = Sound;
-        var overlay = multi ? null : Overlay.Current;
-        if (sent < 0 || open || multi != two || overlay != sentOverlay || feedback != "" || sound != previousSound || s.showing && sent != uiVersion)
+        if (state == null || view.Link == null || Stopping || !allowIntegration)
+            return;
+        bool playback = view == watch;
+        bool multi = playback && Screen.AllScreens.Length > 1;
+        bool open = state.showing && !view.Showing;
+        view.Showing = state.showing;
+        var sound = playback ? Sound : null;
+        var overlay = playback && !multi ? Overlay.Current : null;
+        var message = reply ? feedback : "";
+        var settings = Settings;
+        if (view.Sent >= 0 && !open && multi == view.Two && overlay == view.Overlay &&
+            settings == view.Settings && message == "" && sound == view.Sound && (!state.showing || view.Sent == uiVersion))
+            return;
+        string payload = view.Sent != uiVersion ? json.Serialize(Delta(view)) : "null";
+        var receipt = Undo;
+        string token = reply && receipt != null && receipt.Active && receipt.Message == message && receipt.Token == feedbackUndo ? receipt.Token : "";
+        try
         {
-            string payload = sent != uiVersion ? json.Serialize(Delta()) : "null";
-            var receipt = Undo;
-            string token = receipt != null && receipt.Active && receipt.Message == feedback && receipt.Token == feedbackUndo ? receipt.Token : "";
-            await player.Eval(K + ".update(" + payload + "," + (multi ? "true" : "false") + "," + json.Serialize(feedback) + "," + json.Serialize(sound) + "," + json.Serialize(token) + "," + json.Serialize(overlay) + ")");
-            sentOverlay = overlay;
-            sent = uiVersion;
-            feedback = feedbackUndo = "";
-            two = multi;
-            previousSound = sound;
+            await view.Link.Eval(K + ".update(" + payload + "," + (multi ? "true" : "false") + "," + json.Serialize(message) + "," + json.Serialize(sound) + "," + json.Serialize(token) + "," + json.Serialize(overlay) + "," + json.Serialize(settings) + ")");
+            view.Settings = settings;
+            view.Overlay = overlay;
+            view.Sent = uiVersion;
+            view.Two = multi;
+            view.Sound = sound;
+        }
+        catch (Exception)
+        {
+            view.Disconnect();
         }
     }
 
@@ -323,15 +367,35 @@ class Guide
         }
     }
 
-    async Task Install()
+    async Task<GuideState> Poll(Surface view, bool probe = false)
     {
-        Preview = null;
-        if (await player.Eval(panel) != "\"ready\"")
-            throw new IOException("无播放页");
-        sent = -1;
-        published = null;
-        priorOpen = false;
-        Online = true;
+        if (!allowIntegration || Stopping)
+            return null;
+        try
+        {
+            if (view.Link == null)
+            {
+                if (!probe && DateTime.UtcNow < view.Retry)
+                    return null;
+                view.Link = new PageLink();
+                await view.Link.Connect(view.Page);
+                if (!allowIntegration || Stopping)
+                    return null;
+                if (await view.Link.Eval(panel) != "\"ready\"")
+                    throw new IOException("窗口尚未就绪");
+            }
+            var data = await view.Link.Eval(K + (probe ? "?.poll(true)" : "?.poll()"));
+            var state = json.Deserialize<GuideState>(data);
+            if (state == null)
+                view.Disconnect();
+            return state;
+        }
+        catch (Exception)
+        {
+            // Closing a player or refreshing the home page must not detach the other window.
+            view.Disconnect();
+            return null;
+        }
     }
 
     internal void ReadPlayback(GuideState state, int tick)
@@ -354,25 +418,35 @@ class Guide
 
     async Task Tick()
     {
-        string data = await player.Eval(K + "?.poll()");
+        var s = await Poll(watch);
+        var index = await Poll(home);
         if (!allowIntegration || Stopping)
             return;
-        if (data == "null")
+        if (s == null && index == null)
         {
-            await Install();
+            Library.Flush();
+            await Offline("等待 B 站主窗口或播放窗口就绪");
             return;
         }
-
-        var s = json.Deserialize<GuideState>(data);
-        ReadPlayback(s, Environment.TickCount);
-        Entry e = Current;
+        Online = true;
+        if (s == null && OpenGuide != null)
+            Library.Flush();
+        ReadPlayback(s ?? new GuideState(), Environment.TickCount);
         Library.Sample(Current);
         Library.SaveIfDue();
-        categories.Collect(Current, s.routes);
+        if (s != null)
+            categories.Collect(Current, s.routes);
         Rebuild();
-        Status = Current != null ? ActiveName(e) + "   ·   P" + e.p + "   " + e.Progress + "   " + e.part : "已连接  ·  播放你的影月月的视频时自动保存";
-        if (s.action != null)
+        var e = Current;
+        Status = e != null ? ActiveName(e) + "   ·   P" + e.p + "   " + e.Progress + "   ·   " + e.part :
+            "已连接  ·  点击 B 站顶栏书签查看攻略";
+        if (s?.action != null)
             commands.Enqueue(s.action);
+        if (index?.action != null && HomeCommand(index.action.op))
+        {
+            index.action.FromHome = true;
+            commands.Enqueue(index.action);
+        }
         GuideCommand cmd;
         if (commands.TryDequeue(out cmd))
         {
@@ -380,6 +454,13 @@ class Guide
             {
                 switch (cmd.op)
                 {
+                    case "setting":
+                        SettingCommand?.Invoke(cmd.id);
+                        break;
+                    case "show":
+                        var target = home.Link ?? watch.Link;
+                        if (target != null) await target.Eval(K + "?.show()", true);
+                        break;
                     case "overlay":
                         if (Screen.AllScreens.Length == 1)
                             feedback = Overlay.Apply(cmd.id);
@@ -418,11 +499,11 @@ class Guide
                         }
 
                         Library.Flush();
-                        feedback = await Jump(record, cmd.op == "anchor" ? record.anchor.Value : cmd.op == "begin" ? 0 : record.sec);
+                        feedback = await Jump(record, cmd.op == "anchor" ? record.anchor.Value : cmd.op == "begin" ? 0 : record.sec, cmd.FromHome);
                         break;
                     case "main":
                     case "second":
-                        feedback = await monitors.Switch(cmd.op == "second", player);
+                        feedback = await monitors.Switch(cmd.op == "second", watch.Link);
                         break;
                     default:
                         return;
@@ -438,16 +519,22 @@ class Guide
 
         Rebuild();
         ReportErrors();
-        await Push(s);
+        bool replyHome = index != null && (cmd?.FromHome == true || s == null);
+        await Push(home, index, replyHome);
+        await Push(watch, s, !replyHome);
+        feedback = feedbackUndo = "";
     }
 
-    public async Task<string> Jump(Entry r, double position)
+    internal static bool HomeCommand(string op) =>
+        Metadata(op) || op == "setting" || op == "resume" || op == "anchor" || op == "begin";
+
+    public async Task<string> Jump(Entry r, double position, bool fromHome = false)
     {
         if (!r.Valid || position < 0 || position > r.len + 1)
             return "记录不完整";
         double t = Math.Round(Math.Max(0, Math.Min(position, r.len - .25)), 3);
         string seek = K + ".seek('" + r.bv + "','" + r.cid + "'," + t.ToString(CultureInfo.InvariantCulture) + ")";
-        if (Current?.Id == r.Id && await player.Eval(seek, true) == "true")
+        if (!fromHome && watch.Link != null && Current?.Id == r.Id && await watch.Link.Eval(seek, true) == "true")
             return "已跳转到 " + Entry.Clock(t);
         using (var index = new PageLink())
         {
@@ -463,18 +550,15 @@ class Guide
         for (int i = 0; i < 32 && !Stopping && allowIntegration; i++)
         {
             await Task.Delay(250);
-            var v = json.Deserialize<GuideState>(await player.Eval(K + "?.poll(true)"));
-            if (v == null)
-            {
-                await Install();
+            // Home can start playback before player.html even exists.
+            var v = await Poll(watch, true);
+            if (v == null || !allowIntegration || Stopping)
                 continue;
-            }
-
             if (v.now?.Id == r.Id && v.now.Valid && v.now.visible)
             {
                 if (Math.Abs(v.now.sec - t) > .6 || v.now.paused)
                 {
-                    if (await player.Eval(seek, true) != "true")
+                    if (await watch.Link.Eval(seek, true) != "true")
                         continue;
                 }
 
