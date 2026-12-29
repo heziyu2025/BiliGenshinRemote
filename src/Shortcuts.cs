@@ -4,7 +4,72 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
 using System.Windows.Forms;
+
+// Keep the full Unicode paths even when the Windows system locale is not Chinese.
+// The SDK defines IShellLinkW in ShObjIdl_core.h. Method order matches its vtable.
+[ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IShellLinkW
+{
+    void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size, IntPtr find, uint flags);
+    void GetIDList(out IntPtr list);
+    void SetIDList(IntPtr list);
+    void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder text, int size);
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+    void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size);
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string path);
+    void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder args, int size);
+    void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+    void GetHotkey(out ushort key);
+    void SetHotkey(ushort key);
+    void GetShowCmd(out int show);
+    void SetShowCmd(int show);
+    void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size, out int index);
+    void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+    void Resolve(IntPtr window, uint flags);
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
+}
+
+internal sealed class ShortcutFile : IDisposable
+{
+    readonly IShellLinkW link;
+    readonly string path;
+
+    public ShortcutFile(string path, bool create = false)
+    {
+        this.path = path;
+        link = (IShellLinkW)Activator.CreateInstance(Type.GetTypeFromCLSID(
+            new Guid("00021401-0000-0000-C000-000000000046"), true));
+        if (!create)
+        {
+            try { ((IPersistFile)link).Load(path, 0); }
+            catch { Dispose(); throw; }
+        }
+    }
+
+    public string TargetPath
+    {
+        get { var b = new StringBuilder(32768); link.GetPath(b, b.Capacity, IntPtr.Zero, 0); return b.ToString(); }
+        set => link.SetPath(value);
+    }
+    public string Arguments
+    {
+        get { var b = new StringBuilder(32768); link.GetArguments(b, b.Capacity); return b.ToString(); }
+        set => link.SetArguments(value);
+    }
+    public string Description
+    {
+        get { var b = new StringBuilder(1024); link.GetDescription(b, b.Capacity); return b.ToString(); }
+        set => link.SetDescription(value);
+    }
+    public string WorkingDirectory { set => link.SetWorkingDirectory(value); }
+    public string IconPath { set => link.SetIconLocation(value, 0); }
+    public void Save() => ((IPersistFile)link).Save(path, true);
+    public void Dispose() => Marshal.FinalReleaseComObject(link);
+}
 
 internal static class ClientShortcuts
 {
@@ -56,9 +121,7 @@ internal static class ClientShortcuts
     {
         if (!File.Exists(path)) return false;
         CheckPath(path);
-        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
-        dynamic shortcut = shell.CreateShortcut(path);
-        try
+        using (var shortcut = new ShortcutFile(path))
         {
             string target = shortcut.TargetPath, args = shortcut.Arguments;
             if (restore ? !Linked(target, args) : !Stock(target, args)) return false;
@@ -70,13 +133,11 @@ internal static class ClientShortcuts
                 if (restore) throw new IOException("找不到原快捷方式备份。");
                 File.Copy(path, backup);
             }
-            dynamic original = shell.CreateShortcut(backup);
-            try
+            using (var original = new ShortcutFile(backup))
             {
                 if (!Stock(original.TargetPath, original.Arguments))
                     throw new IOException("快捷方式备份与 B 站不匹配。");
             }
-            finally { Marshal.FinalReleaseComObject(original); }
             if (restore)
                 AtomicCopy(backup, path);
             else
@@ -86,27 +147,23 @@ internal static class ClientShortcuts
                 File.Copy(path, temp);
                 try
                 {
-                    dynamic edited = shell.CreateShortcut(temp);
-                    try
+                    using (var edited = new ShortcutFile(temp))
                     {
                         edited.TargetPath = Installed;
                         edited.WorkingDirectory = Root;
                         edited.Arguments = "--bili";
-                        edited.IconLocation = Client + ",0";
+                        edited.IconPath = Client;
                         edited.Description = "哔哩哔哩 · 原神攻略遥控器";
                         edited.Save();
                     }
-                    finally { Marshal.FinalReleaseComObject(edited); }
+                    using (var saved = new ShortcutFile(temp))
+                        if (!Linked(saved.TargetPath, saved.Arguments))
+                            throw new IOException("快捷方式未能保存，保留原入口。");
                     File.Replace(temp, path, null);
                 }
                 finally { if (File.Exists(temp)) File.Delete(temp); }
             }
             return true;
-        }
-        finally
-        {
-            Marshal.FinalReleaseComObject(shortcut);
-            Marshal.FinalReleaseComObject(shell);
         }
     }
 

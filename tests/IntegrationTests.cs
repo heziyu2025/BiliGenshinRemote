@@ -59,21 +59,23 @@ internal static class IntegrationTests
             !Guide.HomeCommand("sound") && !Guide.HomeCommand("save") && !Guide.HomeCommand("main"), "Home action scope");
         Check(ClientShortcuts.Stock(original.FileName, "") && !ClientShortcuts.Stock(original.FileName,"--custom") &&
             !ClientShortcuts.Linked(original.FileName,"--bili"), "Guard custom entries");
-        string path = Path.GetFullPath("qa/demo.lnk");
+        string path = Path.GetFullPath("qa/哔哩哔哩.lnk");
         string backup = Path.GetFullPath("qa/backup/demo.lnk");
-        var type = Type.GetTypeFromProgID("WScript.Shell", true);
-        dynamic shell = Activator.CreateInstance(type);
-        dynamic shortcut = shell.CreateShortcut(path);
-        shortcut.TargetPath = original.FileName;
-        shortcut.Description = "Original";
-        shortcut.Save();
+        using (var shortcut = new ShortcutFile(path, true))
+        {
+            shortcut.TargetPath = original.FileName;
+            shortcut.Description = "原始快捷方式";
+            shortcut.Save();
+        }
         Check(ClientShortcuts.Change(path, backup, false) && File.Exists(backup), "Link created with backup");
         Check(ClientShortcuts.Change(path, backup, true, true) && !ClientShortcuts.Change(path, backup, false), "Idempotent");
         Check(ClientShortcuts.Change(path, backup, true), "Restore");
-        dynamic restored = shell.CreateShortcut(path);
-        Check(restored.Description == "Original" && ClientShortcuts.Stock(restored.TargetPath, restored.Arguments), "Restore original");
-        restored.Arguments = "--custom";
-        restored.Save();
+        using (var restored = new ShortcutFile(path))
+        {
+            Check(restored.Description == "原始快捷方式" && ClientShortcuts.Stock(restored.TargetPath, restored.Arguments), "Restore original");
+            restored.Arguments = "--custom";
+            restored.Save();
+        }
         Check(!ClientShortcuts.Change(path, backup, false), "Do not replace customized links");
         Console.WriteLine("PASS local shortcut backup, activation, repeated setup, restoration and customized links");
     }
