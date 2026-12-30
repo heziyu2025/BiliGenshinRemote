@@ -13,7 +13,7 @@ try {
     if ($binary.Count -ne 1) { throw 'Expected one desktop executable.' }
     $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($binary[0].FullName))
     $names = $assembly.GetManifestResourceNames()
-    foreach ($asset in 'panel.js','cue-rules.js','cues.js','panel.css') {
+    foreach ($asset in 'panel.js','support.js','cue-rules.js','cues.js','panel.css') {
         if ($asset -notin $names) { throw "Missing embedded resource: $asset" }
         $stream = $assembly.GetManifestResourceStream($asset)
         $reader = [IO.StreamReader]::new($stream)

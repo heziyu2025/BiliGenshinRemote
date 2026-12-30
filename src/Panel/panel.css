@@ -1713,3 +1713,68 @@ button.mini svg {
 @media (prefers-reduced-motion: reduce) {
   #preferences [role=switch]::before { transition: none; }
 }
+
+.body .by {
+  color: var(--dim); font-size: 11px; font-weight: 400;
+  max-width: 76px; flex: none; margin-left: auto; padding-left: 3px;
+}
+#manageSupport { width: 100%; text-align: left; }
+#manageSupport svg { color: var(--accent); width: 18px; height: 18px; }
+#manageSupport:hover { color: var(--accent); }
+#roster nav {
+  position: sticky; top: 0; z-index: 3; box-shadow: 0 0 0 5px var(--surface);
+  display: flex; padding: 4px; background: var(--soft); border-radius: 10px; }
+#roster nav button {
+  flex: 1; min-height: 31px; border-radius: 7px; color: var(--dim); font-size: 13px;
+}
+#roster nav [aria-pressed=true] {
+  background: var(--surface); color: var(--accent); font-weight: 600;
+  box-shadow: 0 1px 5px #0001;
+}
+#roster #sHint { margin: 11px 1px; }
+#sBar, #sForm .line, #sTotals, #sTotals div, .sName, .sRow { display: flex; align-items: center; gap: 7px; }
+#sBar {
+  position: sticky; top: 43px; z-index: 2; background: var(--surface);
+  margin: 7px 0; box-shadow: 0 0 0 5px var(--surface);
+}
+#preferences { scroll-padding-top: 84px; }
+#roster input, #roster select {
+  min-width: 0; border: 1px solid var(--line); border-radius: 7px;
+  padding: 7px 9px; color: var(--txt); background: var(--surface);
+  outline: 0; font-size: 12px; line-height: 18px; height: 34px;
+  user-select: text;
+}
+#roster input:focus, #roster select:focus { border-color: var(--pink); }
+#sBar input { flex: 1 1 0; }
+#sBar #sOnly { color: var(--dim); background: var(--soft); }
+#sBar #sOnly[aria-pressed=true], #sAdd, #sCurrent { color: var(--accent); background: var(--hot); }
+#sForm { padding: 11px; }
+#sForm input { width: 100%; margin-bottom: 8px; }
+#sForm .line { flex-wrap: wrap; }
+#sSubmit { color: #fff; background: #d83f6c; margin-left: auto; }
+#sTotals { justify-content: space-between; flex-wrap: wrap; margin: 14px 0 8px; }
+#sTotals strong { color: var(--dim); font-size: 12px; }
+#sTotals div { gap: 12px; }
+#sTotals button, .sDrop { font-size: 12px; color: var(--accent); }
+.sDrop { padding: 5px; color: var(--dim); white-space: nowrap; }
+.sDrop:hover, .sDrop[data-armed] { color: var(--accent); }
+#sList { padding: 0 12px; border-radius: 11px; background: var(--soft); }
+#sList p { padding: 18px 0; text-align: center; }
+.sRow { gap: 10px; padding: 10px 0; }
+.sRow + .sRow { border-top: 1px solid var(--line); }
+.sInfo { min-width: 0; flex: 1; }
+.sInfo small { color: var(--dim); display: block; font-size: 11px; margin-top: 2px; }
+.sName b { font-size: 13px; font-weight: 600; }
+.sName em { font-style: normal; font-size: 11px; color: var(--accent); white-space: nowrap; }
+.sName .warn { color: #ad6700; }
+:host(.dark) .sName .warn { color: #ffcd61; }
+#roster select { flex: none; width: 92px; }
+#accessChip, #accessNotice {
+  background: #ffcf65; color: #502d01; border-radius: 8px;
+  font-size: 12px; font-weight: 600; padding: 5px 9px;
+}
+#accessNotice { margin: 0 14px 8px; flex: none; padding: 9px; justify-content: space-between; gap: 5px; }
+#accessNotice b { white-space: nowrap; padding: 3px 7px; border-radius: 6px; background: #fff4d8; }
+#live.needsGrant { color: #733700; background: #ffcf65; }
+:host(.shortAudio) #accessChip, :host(.home) #accessChip { display: none; }
+@media (max-width: 450px) { .body .by { max-width: 52px; } }

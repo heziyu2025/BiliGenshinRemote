@@ -361,7 +361,23 @@ sealed class GameTrack
 sealed class GameVolume : IDisposable
 {
     readonly Guide guide;
-    readonly GameTrack[] tracks;
+    GameTrack[] tracks;
+    GameInfo[] selected;
+    readonly string dataFolder;
+    void SyncGames()
+    {
+        var games = GameRegistry.All;
+        if (games == selected) return;
+        var retained = new Dictionary<string, GameTrack>();
+        if (selected != null)
+            for (int i = 0; i < selected.Length; i++)
+                if (games.Any(g => g.Id == selected[i].Id)) retained[selected[i].Id] = tracks[i];
+                else tracks[i].Stop(log);
+        tracks = games.Select(g => retained.TryGetValue(g.Id, out var track) ? track :
+            new GameTrack(g.Badge, Path.Combine(dataFolder, g.Journal), Report)).ToArray();
+        selected = games;
+        nextScan = 0;
+    }
     readonly LocalFile prefs;
     readonly Thread thread;
     readonly AutoResetEvent wake = new AutoResetEvent(false);
@@ -385,8 +401,8 @@ sealed class GameVolume : IDisposable
         folder = folder ?? Guide.Folder;
         prefs = new LocalFile(Path.Combine(folder, "audio.json"));
         mode = prefs.Read<AudioPreference>(p => AudioPreference.Valid(p.mode)).FirstOrDefault()?.mode ?? "open";
-        tracks = GameRegistry.All.Select(game =>
-            new GameTrack(game.Badge, Path.Combine(folder, game.Journal), Report)).ToArray();
+        dataFolder = folder;
+        SyncGames();
         thread = new Thread(Run)
         {
             IsBackground = true,
@@ -477,7 +493,7 @@ sealed class GameVolume : IDisposable
 
     void Scan(bool open)
     {
-        var games = gamesProvider();
+        var games = gamesProvider().Where(kv => selected.Any(g => g.Badge == kv.Value)).ToDictionary(x => x.Key, x => x.Value);
         var pids = new HashSet<int>(games.Keys);
         var fresh = pids.Count > 0 ? channelsProvider(pids) : new List<IGameSound>();
         // A one-time transfer during an in-place update is limited to an existing game PID.
@@ -508,10 +524,10 @@ sealed class GameVolume : IDisposable
             if (mode == "off")
                 return Badge("off", "降音已关", "未自动调节游戏音量", mode);
             if (states.Any(s => s.kind == "paused"))
-                return Badge("paused", "等待播放", "播放影月月攻略时游戏降至 20%", mode);
+                return Badge("paused", "等待播放", "播放攻略视频时游戏降至 20%", mode);
             if (states.Any(s => s.kind == "waiting"))
                 return Badge("waiting", "等待游戏声音", "等待游戏音频会话", mode);
-            return Badge("idle", "自动降音", open ? "等待支持的游戏启动" : "等待游戏和影月月攻略同时打开", mode);
+            return Badge("idle", "自动降音", open ? "等待支持的游戏启动" : "等待游戏和攻略视频同时打开", mode);
         }
 
         var first = shown[0];
@@ -549,6 +565,7 @@ sealed class GameVolume : IDisposable
 
     void Update()
     {
+        SyncGames();
         ProcessActions();
         long ms = time.ElapsedMilliseconds;
         var page = guide.OpenGuide;

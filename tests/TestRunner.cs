@@ -96,6 +96,7 @@ internal static class TestRunner
             VerifyConnectionPolicy();
             IntegrationTests.Run();
             GameTests.Run();
+            SupportTests.Run();
             OverlayTests.Run();
             LibraryTests.Run();
             QuestTest.Run();

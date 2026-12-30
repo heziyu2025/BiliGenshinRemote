@@ -1,5 +1,7 @@
 (() => {
   const key = '__yyGuideRemote2';
+  let authors = new Set(initialCreators);
+  const supported = uid => authors.has(String(uid ?? ''));
   const home = location.pathname === '/index.html';
   if (location.origin !== 'https://bilipc.bilibili.com' || (!home && location.pathname !== '/player.html'))
     return 'wrong';
@@ -64,6 +66,7 @@
     '<div id="bar" role="toolbar" aria-label="攻略与显示器"><button id="soundChip" type="button" hidden>' +
     icon('volume') +
     '<span></span></button>' +
+    '<button id="accessChip" type="button" hidden>热键授权</button>' +
     btn('live', '原神攻略遥控器', 'book') +
     btn('mini', '游戏悬浮窗', 'overlay') +
     btn('main', '1 号屏 · 恢复窗口', 'main') +
@@ -79,7 +82,8 @@
     btn('settings', '插件设置与更新', 'settings') +
     btn('close', '收起', 'close') +
     '</header>' +
-    '<div id="preferences" hidden>' +
+    '<div id="preferences" hidden><div id="prefMain">' +
+    '<div class="prefBlock rosterLink"><button type="button" id="manageSupport" class="prefRow"><div><b>游戏与 UP 主</b><small id="supportCount">管理游戏预设和攻略作者</small></div>' + icon('arrow') + '</button></div>' +
     '<div class="prefBlock"><div class="prefRow"><div><b id="build"></b><small id="updateStatus" role="status"></small></div>' +
     '<button id="checkUpdate" class="prefAction">' + icon('update') + '<span>检查更新</span></button></div>' +
     '<button id="download" class="prefAction" hidden>打开 GitHub 下载页</button>' +
@@ -91,7 +95,8 @@
     '<button id="grant" class="prefAction">申请权限</button></div></div>' +
     '<div class="prefBlock"><div class="prefRow"><div><b id="installState"></b><small id="installNote"></small></div>' +
     '<button id="setup" class="prefAction"></button></div></div>' +
-    '<p>连接仅限本机。其他本机程序可能访问已登录页面。完全退出 B 站可关闭端口。</p></div>' +
+    '<p>连接仅限本机。其他本机程序可能访问已登录页面。完全退出 B 站可关闭端口。</p></div><div id="roster" hidden></div></div>' +
+    '<button id="accessNotice" hidden><span class="trim"></span><b>申请权限</b></button>' +
     '<div id="compact">' +
     btn('one', '1 号屏 · 恢复窗口', 'main') +
     btn('two', '2 号屏 · 界面最大化', 'second') +
@@ -104,7 +109,7 @@
     '<div id="now" hidden><div class="line"><span class="here">当前</span><span id="current" class="trim"></span><span id="activeDone" hidden>已完成</span><span id="time"></span></div><div id="partLine" class="line"><span id="number" class="tag"></span><span id="part" class="trim"></span></div><div class="track"><i class="fill"></i></div></div>' +
     '<div id="tools"><div class="search">' +
     icon('search') +
-    '<input id="query" aria-label="搜索攻略及分 P" placeholder="搜攻略、地区、版本、分 P" maxlength="80" spellcheck="false" autocomplete="off"><button id="clear" type="button" aria-label="清空搜索" hidden>' +
+    '<input id="query" aria-label="搜索攻略及分 P" placeholder="搜攻略、UP 主、版本、分 P" maxlength="80" spellcheck="false" autocomplete="off"><button id="clear" type="button" aria-label="清空搜索" hidden>' +
     icon('close') +
     '</button></div>' +
     btn('favorite', '只看收藏', 'star') +
@@ -130,9 +135,12 @@
   let prefs = null;
   const preferences = el('#preferences');
   el('#settings').hidden = true;
+  const manager = installSupport(el, queue, notifySupport, position, home);
+  function notifySupport(text) { notify(text); }
   function paintSettings(state) {
     if (!state) return;
     prefs = state;
+    manager.permissions(state);
     el('#settings').hidden = false;
     el('#build').textContent = '原神攻略遥控器 v' + state.version;
     el('#updateStatus').textContent = state.update;
@@ -152,6 +160,7 @@
     el('#setup').classList.toggle('danger', !!state.installed);
   }
   function showPreferences(show) {
+    manager.close();
     preferences.hidden = !show;
     panel.classList.toggle('configuring', show);
     el('#settings').setAttribute('aria-expanded', String(show));
@@ -200,7 +209,7 @@
     el('#compact').hidden = !!miniSettings;
     el('#mini').hidden = el('#miniTools').hidden = !miniSettings;
     if (!miniSettings) return;
-    const title = miniSettings.enabled ? '游戏小窗已开 · 请勿最小化 B 站' : '在游戏中悬浮显示影月月攻略';
+    const title = miniSettings.enabled ? '游戏小窗已开 · 请勿最小化 B 站' : '在游戏中悬浮显示攻略';
     for (const node of [el('#mini'), el('#miniToggle')])
       node.setAttribute('aria-pressed', String(miniSettings.enabled));
     setTip(el('#mini'), title);
@@ -254,7 +263,7 @@
       return null;
     const cid = Number(g?.cid || q?.cid),
       page = a.pages?.find((o) => Number(o.cid) === cid);
-    if (!page || Math.abs(v.duration - page.duration) > 4 || String(a.owner?.mid) !== '431073645')
+    if (!page || Math.abs(v.duration - page.duration) > 4 || !supported(a.owner?.mid))
       return null;
     return {
       bv: a.bvid,
@@ -263,14 +272,15 @@
       title: a.title,
       part: page.part,
       owner: String(a.owner?.mid || ''),
+      uploader: String(a.owner?.name || '').slice(0, 64),
       sec: v.currentTime,
       len: v.duration,
       paused: v.paused,
       visible: document.visibilityState === 'visible' || !v.paused,
     };
   }
-  const filters = { game: '', kind: '', version: '', folder: '' };
-  const filterLabels = { game: '游戏', kind: '类型', version: '版本', folder: '分组' };
+  const filters = { game: '', creator: '', kind: '', version: '', folder: '' };
+  const filterLabels = { game: '游戏', creator: 'UP 主', kind: '类型', version: '版本', folder: '分组' };
   let completedView = false,
     priorList = null,
     lastView = '',
@@ -300,11 +310,20 @@
     );
   const kinds = (b) => b.kinds || [b.kind];
   const isQuest = (s) => s === '开图主线' || s === '世界任务';
+  const fieldValue = (b, k) => k === 'creator' ? b.owner : b[k];
+  function fieldLabel(k, value) {
+    if (!value) return '全部';
+    if (value === '_none_') return '未分组';
+    if (k !== 'creator') return value;
+    const name = rows.find(b => b.owner === value)?.creator;
+    if (!name) return 'UID ' + value;
+    return rows.some(b => b.creator === name && b.owner !== value) ? name + ' · ' + value : name;
+  }
   const labels = (k) =>
     Array.from(
       new Set(
         scope()
-          .flatMap((r) => (k === 'kind' ? kinds(r) : [r[k]]))
+          .flatMap((r) => (k === 'kind' ? kinds(r) : [fieldValue(r,k)]))
           .filter(Boolean),
       ),
     ).sort((a, b) =>
@@ -488,6 +507,7 @@
     box.replaceChildren();
     Object.keys(filters).forEach((k) => {
       const values = labels(k);
+      if (k === "creator" && values.length < 2) { filters.creator = ""; return; }
       const wrap = document.createElement('div');
       wrap.className = 'chips';
       const head = document.createElement('span');
@@ -500,7 +520,7 @@
       for (const value of ['', ...values]) {
         const chip = document.createElement('button');
         chip.type = 'button';
-        chip.textContent = value === '_none_' ? '未分组' : value || '全部';
+        chip.textContent = fieldLabel(k, value);
         chip.dataset.field = k;
         chip.dataset.value = value;
         chip.setAttribute('aria-pressed', String(filters[k] === value));
@@ -537,7 +557,7 @@
       if (onlyStar && !b.fav) return [];
       if (
         Object.entries(filters).some(
-          ([k, v]) => v && (k === 'kind' ? !kinds(b).includes(v) : v === '_none_' ? !!b[k] : v !== b[k]),
+          ([k, v]) => v && (k === 'kind' ? !kinds(b).includes(v) : v === '_none_' ? !!b[k] : v !== fieldValue(b, k)),
         )
       )
         return [];
@@ -550,6 +570,8 @@
     const base = normalize(
       [
         b.game,
+        b.creator,
+        b.owner,
         b.name,
         b.original,
         b.title,
@@ -636,6 +658,7 @@
     }
   }
   function back() {
+    if (!preferences.hidden && manager.visible()) return manager.close();
     if (!preferences.hidden) return showPreferences(false);
     if (editing) {
       editing = '';
@@ -704,6 +727,7 @@
     back();
   }
   function jump(b, r, op = 'resume') {
+    if (b.owner && !supported(b.owner)) return notify('请先在插件设置中启用该 UP 主');
     queue(op, b.bv + '_' + r.cid);
     dismiss();
   }
@@ -788,7 +812,16 @@
       part.hidden = !parts[i];
       part.textContent = parts[i] || '';
     });
-    return parts.filter(Boolean).join(' ');
+    let by = card.querySelector('.by');
+    if (!by) {
+      by = document.createElement('span');
+      by.className = 'by trim';
+      card.querySelector('.routeTitle').after(by);
+    }
+    by.textContent = b.creator === '你的影月月' ? '影月月' : b.creator || '';
+    by.hidden = !b.creator;
+    by.title = b.creator ? b.creator + ' · UID ' + b.owner : '';
+    return [...parts, b.creator].filter(Boolean).join(' ');
   }
   function fillSeries(card, x) {
     const { b, m, total, hits } = x,
@@ -986,9 +1019,9 @@
     if (series && !book)
       items.sort((x, y) => x.b.chapterOrder - y.b.chapterOrder || x.b.partOrder - y.b.partOrder);
     const selected = [
-      ...Object.values(filters)
-        .filter(Boolean)
-        .map((x) => (x === '_none_' ? '未分组' : x)),
+      ...Object.entries(filters)
+        .filter(([, value]) => value)
+        .map(([k, value]) => fieldLabel(k, value)),
       onlyStar ? '收藏' : '',
     ].filter(Boolean);
     el('#filter').classList.toggle('active', Object.values(filters).some(Boolean));
@@ -1034,7 +1067,7 @@
         !local.length && completedView
           ? '还没有已完成的攻略。点击攻略右侧的勾即可归档。'
           : !rows.length
-            ? '播放你的影月月的视频后，攻略会自动出现在这里'
+            ? '播放已启用 UP 主的视频后，攻略会自动出现在这里'
             : !local.length
               ? '攻略都已完成，点上方「已完成」可查看或恢复。'
               : book
@@ -1126,7 +1159,7 @@
     const a = document
       .querySelector('#app')
       ?.__vue_app__?.config?.globalProperties?.$pinia?._s?.get('usePlayerStore')?.videoData?.View;
-    if (!a || String(a.owner?.mid) !== '431073645' || a.bvid !== now.bv || !Array.isArray(a.pages))
+    if (!a || !supported(a.owner?.mid) || a.bvid !== now.bv || !Array.isArray(a.pages))
       return null;
     const stamp =
       now.bv + '_' + a.pages.length + '_' + a.pages[0]?.cid + '_' + a.pages[a.pages.length - 1]?.cid;
@@ -1303,7 +1336,7 @@
       ? 1000
       : innerWidth - (left?.offsetWidth || 0) - (right.offsetWidth - host.offsetWidth) - 24;
     const small = !full && gap < (sound?.visible ? 207 : 164) - (miniSettings ? 42 : 0);
-    host.classList.toggle('shortAudio', !full && gap < 280);
+    host.classList.toggle('shortAudio', !full && gap < (el("#accessChip").hidden ? 280 : 355));
     host.classList.toggle('compact', small);
     host.hidden = innerWidth < 340 || innerHeight < 260 || gap < 32;
     if (host.hidden && !panel.hidden) dismiss();
@@ -1332,8 +1365,9 @@
     else layout();
   }, 600);
   const api = {
-    show() {
+    show(manage = false) {
       if (panel.hidden) live.click();
+      if (manage) { showPreferences(true); manager.open(); }
       return true;
     },
     remove() {
@@ -1349,11 +1383,12 @@
       host.remove();
       delete window[key];
     },
+    supports: supported,
     poll(probe = false) {
       seen = Date.now();
       layout();
       now = home ? null : read();
-      const own = now?.owner === '431073645';
+      const own = supported(now?.owner);
       live.classList.toggle('tracking', own);
       live.dataset.tip = own ? '原神攻略遥控器 · P' + now.p + ' · ' + clock(now.sec) : '原神攻略遥控器';
       el('#now').hidden = !own || !!detail || !!series || !!editing || completedView;
@@ -1381,7 +1416,17 @@
         full: !!document.fullscreenElement,
       };
     },
-    update(data, second, message, badge, undo, settings, plugin) {
+    update(data, second, message, badge, undo, settings, plugin, roster) {
+      if (roster) {
+        authors = new Set(roster.creators.filter(c => c.enabled).map(c => c.uid));
+        if (now && !supported(now.owner)) {
+          now = null;
+          lastRoutes = '';
+          api.clearCues?.();
+          el('#now').hidden = true;
+        }
+        manager.receive(roster);
+      }
       if (!home && badge !== undefined) setSound(badge);
       receive(data);
       if (!home) setMini(second, settings);
@@ -1393,7 +1438,7 @@
     seek(bv, cid, seconds) {
       if (home) return false;
       const n = read();
-      if (n?.bv !== bv || n.cid !== cid || n.owner !== '431073645') return false;
+      if (n?.bv !== bv || n.cid !== cid || !supported(n.owner)) return false;
       const v = video();
       v.currentTime = Math.min(seconds, Math.max(0, v.duration - 0.3));
       v.play().catch(() => {});

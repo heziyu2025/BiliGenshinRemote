@@ -54,7 +54,7 @@ partial class Remote
         items.Add(corner);
         items.Add(new ToolStripSeparator());
         items.Add(new ToolStripMenuItem("Ctrl + End  显示 / 隐藏    Ctrl + PgDn  换角") { Enabled = false });
-        items.Add(new ToolStripMenuItem(guide.Online ? "播放影月月攻略，保持播放窗口未最小化" : "请连接 B 站并打开影月月的攻略") { Enabled = false });
+        items.Add(new ToolStripMenuItem(guide.Online ? "播放攻略视频，保持播放窗口未最小化" : "请连接 B 站并打开攻略视频") { Enabled = false });
     }
 
     void RefreshScreenTools()

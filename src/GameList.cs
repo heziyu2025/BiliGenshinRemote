@@ -18,7 +18,7 @@ partial class Remote
 
         var view = gameList = new Form
         {
-            Text = "支持的游戏 · " + NameText,
+            Text = "游戏检测与权限 · " + NameText,
             Icon = Icon,
             BackColor = Color.White,
             Font = F(13),
@@ -42,15 +42,19 @@ partial class Remote
             BorderStyle = BorderStyle.None, ForeColor = Art.Ink, ShowItemToolTips = true,
             AccessibleName = "支持的 Windows 游戏"
         };
-        rows.Columns.Add("游戏", U(184));
-        rows.Columns.Add("进程名", U(239));
-        rows.Columns.Add("状态", U(75));
+        rows.Columns.Add("游戏", U(169));
+        rows.Columns.Add("进程名", U(229));
+        rows.Columns.Add("运行权限", U(99));
         var footer = new Label
         {
-            Bounds = R(20, 388, 525, 52), ForeColor = Art.Gray,
-            Text = "仅列出影月月做过攻略的 Windows 游戏。切到游戏前台即可使用热键。\r\n打开影月月攻略后可自动降音。悬停可查看完整进程名。"
+            Bounds = R(20, 388, 382, 52), ForeColor = Art.Gray,
+            Text = "仅列出已启用的游戏，F5 刷新检测。\r\n管理员权限可能影响热键，未知表示未能读取权限。"
         };
         view.Controls.AddRange(new Control[] { query, heading, prompt, refresh, rows, footer });
+        var manage = new Button { Text = "管理游戏和 UP 主", Bounds = R(404, 389, 140, 34), FlatStyle = FlatStyle.Flat, BackColor = Art.Soft, ForeColor = Art.Pink };
+        manage.FlatAppearance.BorderSize = 0;
+        manage.Click += (s, e) => { view.Close(); OpenSupport(); };
+        view.Controls.Add(manage);
         var running = new HashSet<string>();
         Action render = () =>
         {
@@ -63,7 +67,7 @@ partial class Remote
             foreach (var g in games)
             {
                 bool found = running.Contains(g.Badge);
-                rows.Items.Add(new ListViewItem(new[] { g.Name, g.Executables, found ? "已检测" : "—" })
+                rows.Items.Add(new ListViewItem(new[] { g.Name, g.Executables, found ? permissions?.Status(g.Id) ?? "已检测" : "—" })
                 {
                     ForeColor = found ? Color.FromArgb(0, 120, 89) : Art.Ink,
                     BackColor = rows.Items.Count % 2 == 0 ? Color.White : Art.Paper,
@@ -80,6 +84,7 @@ partial class Remote
         query.TextChanged += (s, e) => render();
         refresh.Click += (s, e) => detect();
         view.Shown += (s, e) => { detect(); query.Focus(); };
+        view.Activated += (s, e) => detect();
         view.KeyDown += (s, e) =>
         {
             if (e.KeyCode == Keys.Escape)

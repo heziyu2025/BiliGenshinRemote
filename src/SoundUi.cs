@@ -88,7 +88,7 @@ sealed class SoundToast : Form
         var area = display.WorkingArea;
         int step = (int)Math.Round(dpi * 92);
         var taken = others.Where(t => t != this && t.Visible && area.IntersectsWith(t.Bounds)).Select(t => t.Bounds).ToList();
-        int y = area.Top + Math.Min((int)Math.Round(50 * dpi), area.Height / 16);
+        int y = area.Top + Math.Min((int)Math.Round(115 * dpi), area.Height / 5);
         while (taken.Any(b => b.Bottom > y && b.Top < y + step - 2) && y + 2 * step <= area.Bottom)
             y += step;
         DisplayOn(n, dpi, area, y);

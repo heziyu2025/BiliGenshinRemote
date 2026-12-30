@@ -749,6 +749,7 @@ async function homeWindow(page) {
     window.__yyGuideRemote2.update(data, false, '', null, '', { enabled: true }, state), { data, state });
   assert.equal(await ev(script), 'ready');
   await publish(sample);
+  await page.evaluate(list => window.__yyGuideRemote2.update(null,false,'',null,'',null,null,list), JSON.parse(fromFile('roster.json')));
   let snapshot = await poll();
   assert.equal(snapshot.now, null);
   assert.equal(snapshot.viewport, null);
@@ -770,6 +771,10 @@ async function homeWindow(page) {
   assert(await loc('#download').isVisible());
   assert(await loc('#query').isHidden());
   await shot('home-settings');
+  await click('#manageSupport');
+  await click('#sAdd');
+  assert(await loc('#sCurrent').isHidden());
+  await click('#back');
   for (const [selector, id] of [['#checkUpdate','check'],['#automatic','auto'],['#download','release'],
       ['#grant','admin'],['#useKeys','keys'],['#setup','uninstall']]) {
     await click(selector);
@@ -805,6 +810,81 @@ async function homeWindow(page) {
   console.log('PASS home-only header, settings, update indicator, no preview capture, resume, remount and removal');
 }
 
+async function supportui(page) {
+  const { ev, loc, click, shot, poll } = await mock(page);
+  const roster = JSON.parse(fromFile('roster.json'));
+  const state = { version:'3.1.0', installed:true, automatic:true, hotkeys:true,
+    update:'从 GitHub 检查最新正式版', permissions: {
+      running:[{id:'genshin',elevated:true}], pending:['原神'],
+      stats:[{id:'genshin',observed:3,elevated:2}],
+    } };
+  const publish = () => page.evaluate(({state, roster}) =>
+    window.__yyGuideRemote2.update(null, false, '', null, '', null, state, roster), {state,roster});
+  await ev('fake.videoData.View.owner={mid:1773346,name:"莴苣某人"}');
+  assert.equal(await ev(script),'ready');
+  await publish();
+  const part = await poll();
+  assert.equal(part.now.owner,'1773346');
+  assert(part.routes?.length);
+  assert(await ev('window.__yyGuideRemote2.seek(window.fake.videoData.View.bvid,String(window.fake.cid),8)'));
+  await click('#live');
+  await click('#accessNotice');
+  assert.equal((await poll()).action.id,'admin');
+  await click('#settings');
+  await click('#manageSupport');
+  await click('#sAdd');
+  await shot('creators');
+  await click('#sAdd');
+  await click('[data-key="1773346"] [role=switch]');
+  assert.deepEqual((await poll()).action,{op:'support',id:'creator',key:'1773346',on:false});
+  roster.creators.find(c => c.uid === '1773346').enabled = false;
+  await publish();
+  assert.equal((await poll()).now,null);
+  assert(!await ev('window.__yyGuideRemote2.seek(window.fake.videoData.View.bvid,String(window.fake.cid),8)'));
+  await ev('fake.videoData.View.owner={mid:9876543,name:"示例作者"}');
+  await click('#sAdd');
+  await click('#sCurrent');
+  assert.deepEqual((await poll()).action,{op:'support',id:'addCreator',key:'9876543',label:'示例作者'});
+  roster.creators.push({uid:'9876543',name:'示例作者',enabled:true,custom:true});
+  await publish();
+  assert.equal((await poll()).now.owner,'9876543');
+  await click('#sAdd');
+  await loc('#sKey').fill('https://space.bilibili.com/654321?tab=video');
+  await click('#sSubmit');
+  assert.equal((await poll()).action.key,'654321');
+  await click('#sGames');
+  assert.equal(await loc('.sRow').count(),28);
+  await shot('games');
+  await loc('#preferences').evaluate(el => el.scrollTop = el.scrollHeight);
+  for (const q of ['#sQuery', '#sPermissions']) {
+    assert(await loc(q).evaluate(b => {
+      const r = b.getBoundingClientRect();
+      return b.getRootNode().elementFromPoint(r.left + 5, r.top + r.height / 2) === b;
+    }), 'sticky management control ' + q);
+  }
+  await loc('#sQuery').fill('鸣潮');
+  await click('#sList [role=switch]');
+  assert.deepEqual((await poll()).action,{op:'support',id:'game',key:'wuwa',on:true});
+  await click('#sAdd');
+  await loc('#sKey').fill('ExampleGame.exe');
+  await loc('#sLabel').fill('示例游戏');
+  await click('#sSubmit');
+  assert.deepEqual((await poll()).action,{op:'support',id:'addGame',key:'ExampleGame.exe',label:'示例游戏'});
+  await click('#sPermissions');
+  assert.equal(await loc('.sRow').count(),7);
+  await shot('permissions');
+  await loc('[data-key="genshin"] select').selectOption('required');
+  assert.deepEqual((await poll()).action,{op:'support',id:'reminder',key:'genshin',label:'required'});
+  await page.setViewportSize({width:370,height:380});
+  await poll();
+  await shot('permission-small');
+  await page.keyboard.press('Escape');
+  assert(await loc('#prefMain').isVisible());
+  await page.keyboard.press('Escape');
+  assert(await loc('#query').isVisible());
+  console.log('PASS Woju seek, dynamic authors, current UP, space URL, all game settings, permissions and narrow navigation');
+}
+
 async function main() {
   const browserNames = process.env.TEST_BROWSER ? [process.env.TEST_BROWSER] : ['chrome', 'msedge'];
   let browser;
@@ -821,6 +901,7 @@ async function main() {
     }
   }
   try {
+    await run(browser, supportui);
     await run(browser, homeWindow);
     await run(browser, singleScreen);
     await run(browser, recentui);

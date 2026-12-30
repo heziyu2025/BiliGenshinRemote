@@ -106,7 +106,8 @@ class Book
     }
 
     // View only. An episode keeps its real BV, CID, progress and user metadata.
-    public string seriesKey => !String.IsNullOrEmpty(version) && (kind == Quest.Map || kinds.Length == 1 && kinds[0] == Quest.Map) ? "map:" + game + ":" + version : "";
+    public string owner, creator;
+    public string seriesKey => !String.IsNullOrEmpty(version) && (kind == Quest.Map || kinds.Length == 1 && kinds[0] == Quest.Map) ? "map:" + owner + ":" + game + ":" + version : "";
     public string seriesTitle => seriesKey == "" ? "" : version + " 开图主线";
     public string episodeTitle => chapter > 0 && !name.Contains(Quest.Number(chapter)) ? Quest.Number(chapter) + " " + name : name;
     public int chapterOrder => chapter > 0 ? chapter : 1000;
@@ -182,6 +183,7 @@ class Book
         return new
         {
             bv,
+            owner, creator,
             name,
             original,
             area,
@@ -223,7 +225,7 @@ class Book
     public Entry Last => pages.First(p => p.cid == latest);
 
     [ScriptIgnore]
-    public string Keywords => String.Join(" ", bv, name, original, alias, area, game, kind, version, folder, seriesTitle, episodeTitle, Last.title);
+    public string Keywords => String.Join(" ", bv, name, owner, creator, original, alias, area, game, kind, version, folder, seriesTitle, episodeTitle, Last.title);
 
     static string Clean(string line) => Regex.Replace(line ?? "", @"\s+", " ").Trim(' ', '、', '|', '丨', '/', '·', '：', ':', '-');
     static bool Has(string text, string re) => Regex.IsMatch(text, re, RegexOptions.IgnoreCase);
@@ -305,6 +307,8 @@ class Book
         var first = rows.First();
         var b = Identify(first.title);
         b.bv = first.bv;
+        b.owner = first.owner;
+        b.creator = GameRegistry.Author(first.owner, first.uploader);
         b.latest = first.cid;
         b.fav = category.fav;
         b.folder = category.folder ?? "";
@@ -340,12 +344,12 @@ class Book
                 p = part.p,
                 len = part.len,
                 title = first.title,
-                owner = first.owner,
+                owner = first.owner, uploader = first.uploader,
                 sec = 0,
                 stamp = "",
                 paused = true
             };
-            if (r.Valid)
+            if (r.Stored)
                 pageMap[r.cid] = r;
         }
 
@@ -426,6 +430,7 @@ class Categories
         bv = id
     };
     readonly Dictionary<string, Tuple<Entry, Category, Book>> cache = new Dictionary<string, Tuple<Entry, Category, Book>>();
+    public void Invalidate() => cache.Clear();
     public Book[] Build(Entry[] rows)
     {
         return rows.GroupBy(e => e.bv).Select(g =>

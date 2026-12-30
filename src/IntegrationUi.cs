@@ -60,6 +60,13 @@ partial class Remote
         }
     }
 
+    void OpenSupport()
+    {
+        if (!guide.Online) { AttachClient(); Say("连接后请点书签设置里的「游戏与 UP 主」"); return; }
+        StartClient();
+        guide.Request("manageSupport");
+    }
+
     void PluginMenu()
     {
         if (Worker) return;
@@ -67,6 +74,7 @@ partial class Remote
         automaticItem = new ToolStripMenuItem("自动检查更新", null, (s, e) => ChangeAutomatic());
         setupItem = new ToolStripMenuItem("启用 B 站插件", null, (s, e) => ChangeInstallation());
         var settings = new ToolStripMenuItem("插件设置  ·  v" + ClientShortcuts.Version);
+        settings.DropDownItems.Add("游戏与 UP 主", null, (s, e) => OpenSupport());
         settings.DropDownItems.Add(checkItem);
         settings.DropDownItems.Add(automaticItem);
         settings.DropDownItems.Add("查看正式版下载页", null, (s, e) => OpenRelease());
@@ -77,6 +85,11 @@ partial class Remote
 
     void InitPlugin()
     {
+        permissions = new GamePermissions(Path.Combine(Guide.Folder, "permissions.json"));
+        guide.ConfirmGame = display => !quitting && IsHandleCreated && (bool)Invoke(new Func<bool>(() =>
+            !quitting && guide.IntegrationEnabled && MessageBox.Show("确认将以下进程识别为游戏？\n\n" + display +
+                "\n\n前台时会启用游戏热键和小窗，观看攻略时可自动调节该程序的音量。请只添加游戏本体。",
+                NameText, MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.OK));
         updates = new ReleaseUpdates(Path.Combine(Guide.Folder, "updates.json"));
         linked = ClientShortcuts.IsInstalled;
         enabledMenu.Checked = !PanelOnly && updates.Settings.hotkeys;
@@ -93,6 +106,7 @@ partial class Remote
     {
         if (Worker || updates == null || quitting) return;
         var state = new PluginSettings {
+            permissions = permissions?.Panel(),
             version = updates.Current, update = updates.Status, latest = updates.NewVersion,
             checking = updates.Busy, automatic = updates.Settings.automatic, installed = linked,
             hotkeys = enabledMenu.Checked, elevated = WorkerRunning

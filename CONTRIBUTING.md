@@ -37,6 +37,7 @@ npm ci --prefix tests --ignore-scripts --no-audit --no-fund
 | `src/Shortcuts.cs`、`IntegrationUi.cs`、`Updates.cs` | 快捷方式备份与还原、启动权限、插件设置和正式版检查 |
 | `src/Games.cs`、`GameList.cs` | 游戏进程、标题别名、音量恢复文件名及名单查询窗口 |
 | `src/Player.cs`、`Screens.cs` | Windows 媒体会话、窗口操作与双屏移动 |
+| `src/Support.cs`、`Permissions.cs` | 名单校验与持久化、游戏进程权限检测、统计及授权提示 |
 | `src/Overlay.cs`、`OverlayUi.cs` | 单屏攻略小窗、视频区域、位置偏好与快捷键 |
 | `src/PageLink.cs`、`Guide.cs` | 本机连接校验、进度同步、主窗口和播放页命令 |
 | `src/PanelScripts.cs`、`src/Panel/` | 内嵌界面、样式、字幕时间轴和指令判断 |

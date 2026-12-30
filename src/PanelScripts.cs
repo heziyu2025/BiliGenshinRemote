@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Web.Script.Serialization;
 
 // Keep scripts inside the executable. Never evaluate files from the working directory.
@@ -19,6 +20,7 @@ internal static class PanelScripts
     public static string Build()
     {
         var style = new JavaScriptSerializer().Serialize(Read("panel.css"));
-        return "(() => {\n'use strict';\nconst panelStyles = " + style + ";\n" + Read("cue-rules.js") + "\n" + Read("cues.js") + "\nreturn " + Read("panel.js").Trim() + ";\n})()";
+        var authors = new JavaScriptSerializer().Serialize(GameRegistry.Current.Options.creators.Where(c => c.enabled).Select(c => c.uid).ToArray());
+        return "(() => {\n'use strict';\nconst initialCreators = " + authors + ";\nconst panelStyles = " + style + ";\n" + Read("cue-rules.js") + "\n" + Read("cues.js") + "\n" + Read("support.js") + "\nreturn " + Read("panel.js").Trim() + ";\n})()";
     }
 }

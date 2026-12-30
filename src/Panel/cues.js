@@ -127,7 +127,7 @@ function installCues(root, api) {
       media.readyState >= 1 &&
       !g?.adLoading &&
       !g?.dataLoading &&
-      String(a?.owner?.mid) === '431073645' &&
+      api.supports(a?.owner?.mid) && String(a.owner.mid) === current?.owner &&
       a.bvid === current?.bv &&
       String(g.cid || window.getPlayerResumeInfo?.()?.query?.cid) === current.cid &&
       Math.abs(media.duration - current.len) < 4
@@ -482,6 +482,7 @@ function installCues(root, api) {
     toast.remove();
     return remove.call(this);
   };
+  api.clearCues = () => sync(null);
   api.cuesInstalled = true;
   status();
 }

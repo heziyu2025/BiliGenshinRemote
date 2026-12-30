@@ -103,6 +103,7 @@ partial class Remote : Form
     static EventWaitHandle allowHotkeys;
     static bool Worker => owner != null;
 
+    static SupportStore workerSupport;
     static bool PanelOnly;
     Process worker;
     bool requesting, followClient;
@@ -144,6 +145,7 @@ partial class Remote : Form
                 if (owner.SessionId != Process.GetCurrentProcess().SessionId || !String.Equals(owner.MainModule.FileName, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase))
                     return;
                 allowHotkeys = EventWaitHandle.OpenExisting(Signal(parent));
+                workerSupport = new SupportStore(SupportStore.FileName);
             }
             catch
             {
@@ -305,7 +307,8 @@ partial class Remote : Form
         menu.Items.Add("打开 B 站攻略书签", null, (s, e) => OpenBookmarks());
         menu.Items.Add(enabledMenu);
         menu.Items.Add(volumeItem);
-        menu.Items.Add("支持的游戏  ·  " + GameRegistry.All.Length + " 款", null, (s, e) => ShowGames());
+        var gameMenu = menu.Items.Add("游戏检测与权限", null, (s, e) => ShowGames());
+        menu.Opening += (s, e) => gameMenu.Text = "游戏检测与权限  ·  " + GameRegistry.All.Length + " 款";
         menu.Items.Add(startup);
         menu.Items.Add(new ToolStripSeparator());
         SetupScreenMenu();
@@ -423,6 +426,10 @@ partial class Remote : Form
                     return;
                 }
 
+                if (ticks % 4 == 0)
+                    try { if (workerSupport.Reload()) Sync(true); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
                 bool enable = allowHotkeys.WaitOne(0);
                 if (enabledMenu.Checked != enable)
                     enabledMenu.Checked = enable;
@@ -438,6 +445,7 @@ partial class Remote : Form
                     RefreshPlugin();
                 }
                 PeriodicCheck();
+                if (ticks % 6 == 0) ScanGamePermissions();
                 if (followClient && !settingsBusy && !requesting && ticks % 8 == 0)
                 {
                     absentChecks = ClientRunning() ? 0 : absentChecks + 1;
@@ -479,7 +487,7 @@ partial class Remote : Form
     bool ConfirmIntegration(bool launch)
     {
         var action = launch ? "以普通权限启动 B 站，开启仅限本机的临时调试端口。" : "连接当前 B 站客户端已开启的本机调试端口。";
-        var detail = "\n\n将读取影月月攻略的进度和字幕，把本地攻略列表送到主窗口和播放页以显示菜单。其他本机程序也可能接触已登录页面。\n\n允许后会记住此选择。可从本工具托盘关闭连接。完全退出 B 站才能关闭端口。";
+        var detail = "\n\n将读取已启用 UP 主的视频进度和字幕，把本地攻略列表送到主窗口和播放页以显示菜单。其他本机程序也可能接触已登录页面。\n\n允许后会记住此选择。可从本工具托盘关闭连接。完全退出 B 站才能关闭端口。";
         if (MessageBox.Show(this, action + detail, "允许连接 B 站？", MessageBoxButtons.OKCancel, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) != DialogResult.OK)
             return false;
         if (guide.SetIntegration(true))
@@ -797,6 +805,7 @@ partial class Remote : Form
         if (quitting)
             return;
         quitting = true;
+        permissionPrompt?.Dispose();
         ResetOverlay();
         overlay?.Dispose();
         overlay = null;

@@ -492,7 +492,7 @@ partial class Remote
         ActionIcon("forward", "PgDn", "快进  ·  PgDn", 406, 137, 180, 43, () => Dispatch(1, false), Art.Paper, Art.Ink, true, 14);
         backButton = ActionIcon("back", "", "返回攻略列表", 12, 199, 34, 34, BackToList);
         backButton.Visible = false;
-        Caption(sectionTitle, "影月月攻略", 22, 198, 435, 33, 16, Art.Ink, true);
+        Caption(sectionTitle, "攻略视频", 22, 198, 435, 33, 16, Art.Ink, true);
         completedButton = ActionIcon("archive", "已完成", "查看已完成的攻略", 393, 199, 104, 32, CompletionAction, Art.Paper, Art.Gray, false, 12);
         favOnly = ActionIcon("star", "", "只看收藏", 506, 197, 36, 36, () =>
         {
@@ -595,7 +595,7 @@ partial class Remote
                 ShowItemMenu(Selected(), new Point(U(180), U(34)));
         };
         Controls.Add(records);
-        Caption(emptyText, "播放你的影月月的视频后，攻略会自动出现在这里。", 24, Math.Max(305, 368 - trim / 2), 560, 74, 14, Art.Gray);
+        Caption(emptyText, "播放已启用 UP 主的视频后，攻略会自动出现在这里。", 24, Math.Max(305, 368 - trim / 2), 560, 74, 14, Art.Gray);
         emptyText.TextAlign = ContentAlignment.MiddleCenter;
         emptyText.BringToFront();
         Caption(hint, defaultHint, 22, 538 - trim, 477, 28, 12, Art.Gray);
@@ -613,7 +613,7 @@ partial class Remote
         tips.SetToolTip(perm, "热键需要管理员权限。如果未授权，可单击重试。");
         status.Cursor = Cursors.Hand;
         status.Click += (s, e) => ShowGames();
-        tips.SetToolTip(status, "点击查看支持的 " + GameRegistry.All.Length + " 款游戏和进程名。切出游戏即释放快捷键。");
+        tips.SetToolTip(status, "点击查看已启用的游戏和运行权限。切出游戏即释放快捷键。");
         KeyPreview = true;
         KeyDown += (s, e) =>
         {
@@ -1001,7 +1001,7 @@ partial class Remote
         backButton.Visible = sub || inSeries || completedView;
         favOnly.Visible = filterButton.Visible = !sub && !inSeries;
         sectionTitle.Bounds = sub || inSeries ? R(47, 198, 423, 33) : completedView ? R(47, 198, 437, 33) : R(22, 198, 363, 33);
-        sectionTitle.Text = sub ? group.name : inSeries ? seriesBook.seriesTitle : completedView ? "已完成" : "影月月攻略";
+        sectionTitle.Text = sub ? group.name : inSeries ? seriesBook.seriesTitle : completedView ? "已完成" : "攻略视频";
         bool inside = sub || inSeries;
         completedButton.Visible = inside ? sub || words.Length == 0 : !completedView;
         int done = all.Count(b => b.completed);
@@ -1026,7 +1026,7 @@ partial class Remote
         filterDesc.Text = sub ? (words.Length > 0 ? "匹配 " + fresh.Count + " 个分 P" : group.indexed ? "已记录 " + group.count + " / " + group.pages.Length + " 个分 P" : "已记录 " + group.count + " 个分 P，播放时可补全选集") : inSeries ? (words.Length > 0 ? "匹配 " : completedView ? "已完成 " : "已收录 ") + fresh.Count + " 集  ·  按章节排列" : (byVersion ? "按版本" : words.Length > 0 ? "搜索结果" : favOnly.Checked ? "我的收藏" : completedView ? "最近完成" : "最近观看") + "  ·  " + fresh.Count + (tags == "" ? "" : "   /   " + tags);
         emptyText.Visible = fresh.Count == 0;
         if (fresh.Count == 0)
-            emptyText.Text = books.Length > 0 ? "没有匹配的记录，请更换关键词或重置筛选。" : completedView ? "暂无已完成的攻略。点击攻略右侧的勾即可归档。" : all.Length == 0 ? "播放你的影月月的视频后，攻略会自动出现在这里。" : "攻略都已完成，点上方「已完成」可查看或恢复。";
+            emptyText.Text = books.Length > 0 ? "没有匹配的记录，请更换关键词或重置筛选。" : completedView ? "暂无已完成的攻略。点击攻略右侧的勾即可归档。" : all.Length == 0 ? "播放已启用 UP 主的视频后，攻略会自动出现在这里。" : "攻略都已完成，点上方「已完成」可查看或恢复。";
         string keep = records.SelectedIndex >= 0 ? Selected()?.Key : null;
         bool same = fresh.Count == items.Count && fresh.Select((v, i) => v.Key == items[i].Key).All(x => x);
         var previous = items;

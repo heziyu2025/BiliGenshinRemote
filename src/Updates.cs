@@ -18,6 +18,7 @@ internal sealed class UpdatePreferences
 
 internal sealed class PluginSettings
 {
+    public object permissions { get; set; }
     public string version { get; set; }
     public string update { get; set; }
     public string latest { get; set; }

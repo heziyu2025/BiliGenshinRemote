@@ -86,6 +86,7 @@ sealed class Entry
     public string title { get; set; }
     public string part { get; set; }
     public string owner { get; set; }
+    public string uploader { get; set; }
     public double sec { get; set; }
     public double len { get; set; }
     public string stamp { get; set; }
@@ -102,7 +103,9 @@ sealed class Entry
     public string Id => bv + "_" + cid;
 
     [ScriptIgnore]
-    public bool Valid => owner == "431073645" && GoodBv(bv) && GoodId(cid) && p >= 1 && p < 10000 && len > 0 && len < 999999 && sec >= 0 && sec <= len + 1 && (title ?? "").Length < 512 && (part ?? "").Length < 512;
+    public bool Valid => GameRegistry.Supports(owner) && Stored;
+    [ScriptIgnore]
+    internal bool Stored => SupportOptions.Uid(owner) && (uploader ?? "").Length <= 64 && GoodBv(bv) && GoodId(cid) && p >= 1 && p < 10000 && len > 0 && len < 999999 && sec >= 0 && sec <= len + 1 && (title ?? "").Length < 512 && (part ?? "").Length < 512;
 
     public static bool GoodBv(string s) => Regex.IsMatch(s ?? "", @"\ABV[A-Za-z0-9]{10}\z");
     public static bool GoodId(string s) => Regex.IsMatch(s ?? "", @"\A[1-9][0-9]{0,14}\z");
@@ -136,7 +139,7 @@ sealed class Library
     public Library(string path)
     {
         file = new LocalFile(path);
-        list = file.Read<Entry>(e => e.Valid).GroupBy(x => x.Id).Select(g => g.First()).ToList();
+        list = file.Read<Entry>(e => e.Stored).GroupBy(x => x.Id).Select(g => g.First()).ToList();
         foreach (var e in list)
         {
             if (!(e.anchor >= 0 && e.anchor <= e.len))
@@ -160,6 +163,7 @@ sealed class Library
 
         var e = fresh.Copy();
         var prior = Find(e.Id);
+        if (prior != null && prior.owner != fresh.owner) return false;
         bool opening = active != e.Id;
         if (opening)
         {

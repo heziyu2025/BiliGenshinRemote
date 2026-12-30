@@ -43,7 +43,7 @@ static class GameTests
         Require(GameRegistry.FromWindow("UnityWndClass", "Honkai: Star Rail").Badge == "星铁" &&
             GameRegistry.FromWindow("Chrome_WidgetWin_1", "原神") == null, "engine-only fallback");
         Require(Book.Identify("【明日方舟终末地】测试").game == "终末地" &&
-            Book.Identify("【明日方舟】测试").game == "其他", "Endfield only");
+            Book.Identify("【明日方舟】测试").game == "明日方舟", "guide classification independent of game controls");
         Require(Book.Identify("【绝区零】原神玩家入门").game == "绝区零", "heading wins");
         Console.WriteLine("PASS " + all.Length + " games, process names, aliases, search and collision checks");
     }
@@ -79,6 +79,11 @@ static class GameTests
             g.ToggleSound("星铁|active");
             wait(() => g.Sound.games.Any(row => row.game == "星铁" && row.kind == "bypass") &&
                 levels.All(c => c.Read() == (running[c.Pid] == "星铁" ? c.Original : .20f)), "restore Star Rail alone");
+            g.ChangeSupport(new GuideCommand { op = "support", id = "game", key = "genshin", on = false });
+            wait(() => levels[0].Read() == levels[0].Original && g.Sound.games.All(row => row.game != "原神") &&
+                levels[2].Read() == .20f, "disabling a running game immediately restores only its own channels");
+            g.ChangeSupport(new GuideCommand { op = "support", id = "game", key = "genshin", on = true });
+            wait(() => levels[0].Read() == .20f && levels[1].Read() == levels[1].Original, "re-enable keeps other bypasses");
         }
         Require(levels.All(c => c.Read() == c.Original), "restore all games on exit");
     }

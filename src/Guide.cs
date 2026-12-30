@@ -12,6 +12,9 @@ class GuideCommand
     [ScriptIgnore] public bool FromHome { get; set; }
     public string alias { get; set; }
     public string folder { get; set; }
+    public string key { get; set; }
+    public string label { get; set; }
+    public bool? on { get; set; }
     public string op { get; set; }
     public string id { get; set; }
 }
@@ -83,6 +86,8 @@ class Guide
         }
     }
 
+    readonly SupportStore support;
+    internal Func<string, bool> ConfirmGame;
     public readonly Library Library;
     public volatile Entry[] Entries;
     public volatile Book[] Books;
@@ -123,7 +128,7 @@ class Guide
     public CompletionUndo Undo => categories.Undo;
 
     public static bool Metadata(string op) => op == "star" || op == "edit" || op == "complete" || op == "restore" || op == "undoCompletion";
-    public Entry LatestActive => Books.FirstOrDefault(b => !b.completed)?.Last;
+    public Entry LatestActive => Books.FirstOrDefault(b => !b.completed && GameRegistry.Supports(b.owner))?.Last;
 
     public void Organize(string bv, string title, string category)
     {
@@ -145,7 +150,7 @@ class Guide
     {
         MaxJsonLength = 16777216
     };
-    readonly string panel;
+    string panel;
     // Both documents can be recreated independently while the library stays alive.
     sealed class Surface
     {
@@ -158,6 +163,7 @@ class Guide
         public SoundBadge Sound;
         public OverlayOptions Overlay;
         public PluginSettings Settings;
+        public GameRegistry.Snapshot Roster;
 
         public Surface(string page) { Page = page; }
 
@@ -178,6 +184,7 @@ class Guide
     Task loop;
     public Guide(string path = null)
     {
+        support = new SupportStore(path == null ? SupportStore.FileName : path + ".support.json");
         monitors = new PlayerScreens(path == null ? Folder : Path.GetDirectoryName(Path.GetFullPath(path)));
         Overlay = new OverlaySettings(path == null ? Path.Combine(Folder, "overlay.json") : path + ".overlay.json");
         preference = new LocalFile(path == null ? Path.Combine(Folder, "integration.json") : path + ".integration.json");
@@ -323,15 +330,17 @@ class Guide
         var overlay = playback && !multi ? Overlay.Current : null;
         var message = reply ? feedback : "";
         var settings = Settings;
+        var roster = GameRegistry.Current;
         if (view.Sent >= 0 && !open && multi == view.Two && overlay == view.Overlay &&
-            settings == view.Settings && message == "" && sound == view.Sound && (!state.showing || view.Sent == uiVersion))
+            roster == view.Roster && settings == view.Settings && message == "" && sound == view.Sound && (!state.showing || view.Sent == uiVersion))
             return;
         string payload = view.Sent != uiVersion ? json.Serialize(Delta(view)) : "null";
         var receipt = Undo;
         string token = reply && receipt != null && receipt.Active && receipt.Message == message && receipt.Token == feedbackUndo ? receipt.Token : "";
         try
         {
-            await view.Link.Eval(K + ".update(" + payload + "," + (multi ? "true" : "false") + "," + json.Serialize(message) + "," + json.Serialize(sound) + "," + json.Serialize(token) + "," + json.Serialize(overlay) + "," + json.Serialize(settings) + ")");
+            await view.Link.Eval(K + ".update(" + payload + "," + (multi ? "true" : "false") + "," + json.Serialize(message) + "," + json.Serialize(sound) + "," + json.Serialize(token) + "," + json.Serialize(overlay) + "," + json.Serialize(view.Settings == settings && view.Sent >= 0 ? null : settings) + "," + (view.Sent >= 0 && roster == view.Roster ? "null" : json.Serialize(roster.Panel())) + ")");
+            view.Roster = roster;
             view.Settings = settings;
             view.Overlay = overlay;
             view.Sent = uiVersion;
@@ -363,7 +372,7 @@ class Guide
     {
         get
         {
-            return (Library.Recovery + " " + categories.Recovery).Trim();
+            return (Library.Recovery + " " + categories.Recovery + " " + support.Warning).Trim();
         }
     }
 
@@ -416,6 +425,26 @@ class Guide
         Current = current != null && current.visible ? current : null;
     }
 
+    internal string ChangeSupport(GuideCommand cmd)
+    {
+        var before = GameRegistry.Current;
+        var message = support.Change(cmd, ConfirmGame);
+        if (before != GameRegistry.Current)
+        {
+            panel = PanelScripts.Build();
+            categories.Invalidate();
+            displayed = -1;
+            if (OpenGuide != null && !OpenGuide.Valid)
+            {
+                Library.Flush();
+                ReadPlayback(new GuideState(), Environment.TickCount);
+                Library.Sample(null);
+            }
+            Rebuild();
+        }
+        return message;
+    }
+
     async Task Tick()
     {
         var s = await Poll(watch);
@@ -454,12 +483,16 @@ class Guide
             {
                 switch (cmd.op)
                 {
+                    case "support":
+                        feedback = ChangeSupport(cmd);
+                        break;
                     case "setting":
                         SettingCommand?.Invoke(cmd.id);
                         break;
+                    case "manageSupport":
                     case "show":
                         var target = home.Link ?? watch.Link;
-                        if (target != null) await target.Eval(K + "?.show()", true);
+                        if (target != null) await target.Eval(K + (cmd.op == "manageSupport" ? "?.show(true)" : "?.show()"), true);
                         break;
                     case "overlay":
                         if (Screen.AllScreens.Length == 1)
@@ -478,7 +511,7 @@ class Guide
                         Edit(cmd);
                         break;
                     case "save":
-                        feedback = Library.Sample(Current, true) ? "已保存定位点 " + Entry.Clock(Current.sec) : "请先播放你的影月月的攻略";
+                        feedback = Library.Sample(Current, true) ? "已保存定位点 " + Entry.Clock(Current.sec) : "请先播放已启用 UP 主的攻略";
                         if (Library.Error != "")
                             feedback = Library.Error;
                         break;
@@ -526,10 +559,11 @@ class Guide
     }
 
     internal static bool HomeCommand(string op) =>
-        Metadata(op) || op == "setting" || op == "resume" || op == "anchor" || op == "begin";
+        Metadata(op) || op == "support" || op == "setting" || op == "resume" || op == "anchor" || op == "begin";
 
     public async Task<string> Jump(Entry r, double position, bool fromHome = false)
     {
+        if (!GameRegistry.Supports(r.owner)) return "请先在插件设置中启用该 UP 主";
         if (!r.Valid || position < 0 || position > r.len + 1)
             return "记录不完整";
         double t = Math.Round(Math.Max(0, Math.Min(position, r.len - .25)), 3);
