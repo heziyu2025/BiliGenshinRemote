@@ -91,7 +91,7 @@
     '<button role="switch" aria-label="自动检查更新" id="automatic"></button></div></div>' +
     '<div class="prefBlock"><div class="prefRow"><div><b>游戏热键</b><small>End 暂停或继续 · Del 回退 · PgDn 快进</small></div>' +
     '<button role="switch" aria-label="启用游戏热键" id="useKeys"></button></div>' +
-    '<div class="prefRow"><div><b id="privilege"></b><small>仅在热键无响应时申请管理员权限</small></div>' +
+    '<div class="prefRow"><div><b id="privilege"></b><small id="privilegeNote"></small></div>' +
     '<button id="grant" class="prefAction">申请权限</button></div></div>' +
     '<div class="prefBlock"><div class="prefRow"><div><b id="installState"></b><small id="installNote"></small></div>' +
     '<button id="setup" class="prefAction"></button></div></div>' +
@@ -153,7 +153,9 @@
     el('#useKeys').setAttribute('aria-checked', String(!!state.hotkeys));
     el('#grant').disabled = !!state.elevated;
     el('#grant').textContent = state.elevated ? '已授权' : '申请权限';
-    el('#privilege').textContent = state.elevated ? '管理员热键' : '普通权限';
+    el('#privilege').textContent = state.elevatedHost ? '高权限连接' : state.elevated ? '管理员热键' : '普通权限';
+    el('#privilegeNote').textContent = state.elevatedHost ? '遥控器已使用管理员权限，可从托盘关闭连接' :
+      state.elevated ? '仅热键进程使用管理员权限' : '仅在热键无响应时申请管理员权限';
     el('#installState').textContent = state.installed ? '已随 B 站启动' : '随 B 站启动';
     el('#installNote').textContent = state.installed ? '卸载会还原快捷方式，保留攻略记录' : '备份并联动现有的 B 站快捷方式';
     el('#setup').textContent = state.installed ? '卸载插件' : '启用联动';

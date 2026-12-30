@@ -50,13 +50,13 @@ partial class Remote : Form
     [DllImport("user32.dll")]
     static extern short GetAsyncKeyState(int key);
     static bool Down(int key) => GetAsyncKeyState(key) < 0;
-    static bool Admin => new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
+    static readonly bool Admin = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
 
     static readonly string logPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GenshinBiliRemote", "status.log");
-    static void Log(string message)
+    void Log(string message)
     {
         // An elevated worker must not write files under a user-controlled directory.
-        if (Worker || Admin)
+        if (Basic || Worker || Admin)
             return;
         try
         {
@@ -76,7 +76,7 @@ partial class Remote : Form
         Interval = 250
     };
     readonly NotifyIcon tray = new NotifyIcon();
-    readonly ContextMenuStrip menu = new ContextMenuStrip();
+    internal readonly ContextMenuStrip menu = new ContextMenuStrip();
     readonly ToolStripMenuItem enabledMenu = new ToolStripMenuItem("启用游戏热键")
     {
         CheckOnClick = true,
@@ -103,12 +103,15 @@ partial class Remote : Form
     static EventWaitHandle allowHotkeys;
     static bool Worker => owner != null;
 
+    readonly string basicReason;
+    bool Basic => basicReason != null;
     static SupportStore workerSupport;
     static bool PanelOnly;
     Process worker;
     bool requesting, followClient;
     int absentChecks;
     bool KeysAvailable => !PanelOnly || WorkerRunning;
+    bool AdminKeys => Admin || WorkerRunning;
     bool WorkerRunning
     {
         get
@@ -164,17 +167,15 @@ partial class Remote : Form
             return;
         }
 
-        if (Admin)
-        {
-            StartupIdentity.RestartNormally(args);
-            return;
-        }
+        string reason = Admin ? StartupIdentity.RestartNormally(args) : null;
+        if (Admin && reason == null) return; // Explorer accepted the normal restart.
 
         bool launch = args.Contains("--bili");
         bool background = args.Contains("--tray");
-        // A shared shortcut must behave like the stock shortcut for other Windows
-        // users and after revocation. Never start an elevated client or open a port then.
-        if (launch && !Guide.HasPermission(new LocalFile(Path.Combine(Guide.Folder, "integration.json"))))
+        bool setup = args.Contains("--setup");
+        var preference = new LocalFile(Path.Combine(Guide.Folder, "integration.json"));
+        // Unlinked users of the shared shortcut still open the stock client without a port.
+        if (launch && !Guide.HasPermission(preference))
         {
             LaunchClient(false);
             return;
@@ -185,20 +186,41 @@ partial class Remote : Form
         {
             if (!first)
             {
-                if (args.Contains("--setup")) Environment.ExitCode = 2;
+                if (setup) Environment.ExitCode = 2;
                 else if (!background) ev.Set();
                 return;
             }
 
             PanelOnly = args.Contains("--panel-only");
-            var library = new Guide();
-            if (args.Contains("--setup"))
+            bool grant = false;
+            if (Admin && !Guide.HasPermission(preference, true))
+            {
+                if (setup) { Environment.ExitCode = 1; return; }
+                var choice = background ? DialogResult.No : ChooseElevated(reason, PanelOnly);
+                if (choice == DialogResult.Cancel) return;
+                if (choice == DialogResult.No)
+                {
+                    if (PanelOnly) return;
+                    if (launch) LaunchClient(false);
+                    RunBasic(ev, reason);
+                    return;
+                }
+                grant = true;
+            }
+
+            var library = new Guide(elevated: Admin);
+            if (grant && !library.SetIntegration(true))
+            {
+                library.AllowOnce();
+                MessageBox.Show("连接偏好未能保存，授权仅本次有效。", NameText);
+            }
+            if (setup)
             {
                 Environment.ExitCode = InitialSetup(library, true) ? 0 : 1;
                 return;
             }
             bool normal = !launch && !background && !args.Contains("--manage") && !PanelOnly;
-            if (normal && !InitialSetup(library, false))
+            if (normal && !Admin && !InitialSetup(library, false))
                 return;
             using (allowHotkeys = new EventWaitHandle(false, EventResetMode.ManualReset, Signal(Process.GetCurrentProcess().Id)))
             using (var app = new Remote(ev))
@@ -233,9 +255,24 @@ partial class Remote : Form
         }
     }
 
+    static void RunBasic(EventWaitHandle ev, string reason)
+    {
+        // Read existing game choices only. Never connect to the client or save settings here.
+        try { new SupportStore(SupportStore.FileName); }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+        {
+            reason += " 游戏名单读取失败，已使用默认名单。";
+        }
+        using (var app = new Remote(ev, reason))
+        {
+            app.NotifyBasic();
+            Application.Run();
+        }
+    }
+
     async void StartKeys()
     {
-        if (Worker || requesting || WorkerRunning)
+        if (Basic || Worker || requesting || AdminKeys)
             return;
         requesting = true;
         if (!enabledMenu.Checked) enabledMenu.Checked = true;
@@ -285,9 +322,53 @@ partial class Remote : Form
         Controls.Add(label);
     }
 
-    Remote(EventWaitHandle ev)
+    const string KeyHelp = "End 暂停或继续  ·  Del 回退  ·  PgDn 快进";
+
+    void NotifyBasic()
+    {
+        tray.ShowBalloonTip(6500, NameText + " · 基础热键模式",
+            basicReason + "\n请单独打开 B 站客户端播放视频，切到支持的游戏后使用热键。\n" + KeyHelp,
+            ToolTipIcon.Info);
+    }
+
+    void BasicMenu()
+    {
+        menu.Items.Add(new ToolStripMenuItem("基础热键模式  ·  v" + ClientShortcuts.Version) { Enabled = false });
+        menu.Items.Add(enabledMenu);
+        // Allow games outside the default list without writing user files as administrator.
+        var games = new ToolStripMenuItem("选择游戏（仅本次）");
+        foreach (var game in GameRegistry.Current.Catalog)
+        {
+            var item = new ToolStripMenuItem(game.Name.Replace("&", "&&")) {
+                Checked = GameRegistry.Current.Allowed.Contains(game.Id), CheckOnClick = true
+            };
+            item.Click += (s, e) =>
+            {
+                var next = GameRegistry.Current.Options.Copy();
+                next.Edit(new GuideCommand { id = "game", key = game.Id, on = item.Checked }, null);
+                GameRegistry.Apply(next);
+                Sync(true);
+            };
+            games.DropDownItems.Add(item);
+        }
+        menu.Items.Add(games);
+        menu.Items.Add("使用说明与权限提示", null, (s, e) => MessageBox.Show(
+            basicReason + "\n\n请单独打开哔哩哔哩桌面客户端并播放视频，再切回已启用的游戏。\n" +
+            KeyHelp + "\n\n本模式不连接登录页面，书签、进度、小窗、自动暂停和降音均未启用。" +
+            "\n如需完整功能，请从托盘退出后双击遥控器，选择「是」。\nB 站客户端默认位置\n" + ClientShortcuts.Client +
+            "\n\n右键托盘图标可临时切换游戏，退出后恢复原名单。", NameText + " · 基础热键", MessageBoxButtons.OK, MessageBoxIcon.Information));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("退出", null, (s, e) => Quit());
+        tray.MouseClick += (s, e) =>
+        {
+            if (e.Button == MouseButtons.Left) NotifyBasic();
+        };
+    }
+
+    internal Remote(EventWaitHandle ev, string basic = null)
     {
         showRequest = ev;
+        basicReason = basic;
         AutoScaleMode = AutoScaleMode.None;
         Text = NameText;
         using (var g = Graphics.FromHwnd(IntPtr.Zero))
@@ -297,61 +378,11 @@ partial class Remote : Form
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        MakePanel();
-        records.MouseDoubleClick += (s, e) =>
-        {
-            int i = records.IndexFromPoint(e.Location);
-            if (i >= 0 && i < items.Count && RowAction(items[i], e.Location, records.GetItemRectangle(i)) == "")
-                Command("resume", items[i].Page.Id);
-        };
-        menu.Items.Add("打开 B 站攻略书签", null, (s, e) => OpenBookmarks());
-        menu.Items.Add(enabledMenu);
-        menu.Items.Add(volumeItem);
-        var gameMenu = menu.Items.Add("游戏检测与权限", null, (s, e) => ShowGames());
-        menu.Opening += (s, e) => gameMenu.Text = "游戏检测与权限  ·  " + GameRegistry.All.Length + " 款";
-        menu.Items.Add(startup);
-        menu.Items.Add(new ToolStripSeparator());
-        SetupScreenMenu();
-        menu.Items.Add("继续最近攻略", null, (s, e) =>
-        {
-            var r = guide?.LatestActive;
-            if (r != null)
-                Command("resume", r.Id);
-            else
-                OpenBookmarks();
-        });
-        menu.Items.Add(new ToolStripSeparator());
-        if (!Worker)
-            menu.Items.Add("游戏热键无响应？申请管理员权限", null, (s, e) => StartKeys());
-        PluginMenu();
-        if (!Worker)
-            menu.Items.Add("关闭内嵌连接", null, (s, e) =>
-            {
-                if (guide == null)
-                    return;
-                if (!guide.SetIntegration(false))
-                {
-                    Say("关闭连接失败，请检查配置目录");
-                    return;
-                }
-
-                Say("已停止连接。请从 B 站托盘退出客户端以关闭本机调试端口。");
-            });
-        menu.Items.Add("查看运行记录", null, (s, e) =>
-        {
-            try
-            {
-                Process.Start(Path.Combine(Environment.SystemDirectory, "notepad.exe"), "\"" + logPath + "\"");
-            }
-            catch
-            {
-                MessageBox.Show("无法打开记录", NameText);
-            }
-        });
-        menu.Items.Add("退出", null, (s, e) => Quit());
+        if (Basic) BasicMenu();
+        else if (!Worker) SetupFullMenu();
         enabledMenu.CheckedChanged += (s, e) =>
         {
-            if (!Worker)
+            if (!Worker && !Basic)
             {
                 if (enabledMenu.Checked) PanelOnly = false;
                 if (enabledMenu.Checked && WorkerRunning) allowHotkeys.Set();
@@ -366,16 +397,9 @@ partial class Remote : Form
 
             Sync(true);
         };
-        if (!Worker) startup.Checked = StartsWithWindows();
-        startup.Click += (s, e) => ChangeStartup();
         tray.Icon = Icon;
         tray.ContextMenuStrip = menu;
         tray.Text = NameText;
-        tray.MouseClick += (s, e) =>
-        {
-            if (e.Button == MouseButtons.Left)
-                OpenBookmarks();
-        };
         tray.Visible = !Worker;
         FormClosing += (s, e) =>
         {
@@ -434,6 +458,10 @@ partial class Remote : Form
                 if (enabledMenu.Checked != enable)
                     enabledMenu.Checked = enable;
             }
+            else if (Basic)
+            {
+                if (showRequest.WaitOne(0)) NotifyBasic();
+            }
             else
             {
                 if (showRequest.WaitOne(0)) StartClient();
@@ -464,6 +492,7 @@ partial class Remote : Form
 
             // Shared executable names can become identifiable once the game sets its title.
             Sync(++ticks % 12 == 0);
+            if (Basic || Worker) return;
             RefreshOverlay();
             if (Visible && ticks % 8 == 0)
                 RefreshPlayer();
@@ -476,6 +505,70 @@ partial class Remote : Form
         tick.Start();
     }
 
+    void SetupFullMenu()
+    {
+        MakePanel();
+        records.MouseDoubleClick += (s, e) =>
+        {
+            int i = records.IndexFromPoint(e.Location);
+            if (i >= 0 && i < items.Count && RowAction(items[i], e.Location, records.GetItemRectangle(i)) == "")
+                Command("resume", items[i].Page.Id);
+        };
+        menu.Items.Add("打开 B 站攻略书签", null, (s, e) => OpenBookmarks());
+        menu.Items.Add(enabledMenu);
+        menu.Items.Add(volumeItem);
+        var gameMenu = menu.Items.Add("游戏检测与权限", null, (s, e) => ShowGames());
+        menu.Opening += (s, e) => gameMenu.Text = "游戏检测与权限  ·  " + GameRegistry.All.Length + " 款";
+        menu.Items.Add(startup);
+        menu.Items.Add(new ToolStripSeparator());
+        SetupScreenMenu();
+        menu.Items.Add("继续最近攻略", null, (s, e) =>
+        {
+            var r = guide?.LatestActive;
+            if (r != null)
+                Command("resume", r.Id);
+            else
+                OpenBookmarks();
+        });
+        menu.Items.Add(new ToolStripSeparator());
+        if (Admin)
+            menu.Items.Add(new ToolStripMenuItem("遥控器已使用管理员权限") { Enabled = false });
+        else
+            menu.Items.Add("游戏热键无响应？申请管理员权限", null, (s, e) => StartKeys());
+        PluginMenu();
+        menu.Items.Add("关闭内嵌连接", null, (s, e) =>
+        {
+            if (guide == null)
+                return;
+            if (!guide.SetIntegration(false))
+            {
+                Say("关闭连接失败，请检查配置目录");
+                return;
+            }
+
+            Say("已停止连接。请从 B 站托盘退出客户端以关闭本机调试端口。");
+        });
+        if (!Admin) menu.Items.Add("查看运行记录", null, (s, e) =>
+        {
+            try
+            {
+                Process.Start(Path.Combine(Environment.SystemDirectory, "notepad.exe"), "\"" + logPath + "\"");
+            }
+            catch
+            {
+                MessageBox.Show("无法打开记录", NameText);
+            }
+        });
+        menu.Items.Add("退出", null, (s, e) => Quit());
+        startup.Checked = StartsWithWindows();
+        startup.Click += (s, e) => ChangeStartup();
+        tray.MouseClick += (s, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+                OpenBookmarks();
+        };
+    }
+
     void Say(string message)
     {
         hint.Text = message;
@@ -486,7 +579,8 @@ partial class Remote : Form
 
     bool ConfirmIntegration(bool launch)
     {
-        var action = launch ? "以普通权限启动 B 站，开启仅限本机的临时调试端口。" : "连接当前 B 站客户端已开启的本机调试端口。";
+        var action = (Admin ? ElevatedDetail + "\n\n" : "") +
+            (launch ? "启动 B 站，开启仅限本机的临时调试端口。" : "连接当前 B 站客户端已开启的本机调试端口。");
         var detail = "\n\n将读取已启用 UP 主的视频进度和字幕，把本地攻略列表送到主窗口和播放页以显示菜单。其他本机程序也可能接触已登录页面。\n\n允许后会记住此选择。可从本工具托盘关闭连接。完全退出 B 站才能关闭端口。";
         if (MessageBox.Show(this, action + detail, "允许连接 B 站？", MessageBoxButtons.OKCancel, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) != DialogResult.OK)
             return false;
@@ -645,7 +739,7 @@ partial class Remote : Form
         lastFg = fg;
         string game = Native.GameName(fg);
         inGame = game != null;
-        if (!inGame && !Worker)
+        if (!inGame && !Worker && !Basic)
             ResetOverlay();
         bool active = (Worker || (!PanelOnly && !WorkerRunning)) && enabledMenu.Checked && inGame;
         var failed = new List<string>();
@@ -667,7 +761,8 @@ partial class Remote : Form
 
         string err = String.Join("、", failed);
         if (!Worker && err != "" && lastError != err && tray.Visible)
-            tray.ShowBalloonTip(3500, NameText, err + " 注册失败。若按键无响应，可在书签设置中申请热键权限。", ToolTipIcon.Warning);
+            tray.ShowBalloonTip(3500, NameText, err + (AdminKeys || Basic ? " 被占用，已启用备用检测。若无响应，请检查其他程序的快捷键。" :
+                " 注册失败。若按键无响应，可在书签设置中申请热键权限。"), ToolTipIcon.Warning);
         if (scan.Enabled != active || lastError != err)
         {
             Log(active ? game + " / " + (err == "" ? "三键已注册" : "注册冲突 " + err) + " / 备用检测已开" : "退出游戏前台或热键已停用");
@@ -811,7 +906,7 @@ partial class Remote : Form
         overlay = null;
         overlayChoices.Dispose();
         StopVolume();
-        if (!Worker) allowHotkeys?.Reset();
+        if (!Basic && !Worker) allowHotkeys?.Reset();
         guide?.Stop();
         scan.Stop();
         scan.Dispose();

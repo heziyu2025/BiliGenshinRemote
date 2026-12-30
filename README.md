@@ -2,7 +2,7 @@
 
 原神攻略遥控器（BiliGenshinRemote）是一款 Windows 工具，让你在游戏里用快捷键控制哔哩哔哩桌面客户端。跟着「你的影月月」「莴苣某人」或自选 UP 主跑攻略时，还能保存每个分 P 的进度，在清怪、对话等指令结束时自动暂停。
 
-**[下载 Windows x64 版 EXE（v3.1.0）](https://github.com/heziyu2025/BiliGenshinRemote/releases/download/v3.1.0/BiliGenshinRemote-3.1.0-win-x64.exe)** · [版本说明](https://github.com/heziyu2025/BiliGenshinRemote/releases/tag/v3.1.0) · [支持的游戏及攻略示例](docs/games.md)
+**[下载 Windows x64 版 EXE（v3.1.1）](https://github.com/heziyu2025/BiliGenshinRemote/releases/download/v3.1.1/BiliGenshinRemote-3.1.1-win-x64.exe)** · [版本说明](https://github.com/heziyu2025/BiliGenshinRemote/releases/tag/v3.1.1) · [支持的游戏及攻略示例](docs/games.md)
 
 **默认启用 7 款游戏**　原神、崩坏：星穹铁道、明日方舟：终末地、绝区零、崩坏3、幻塔、尘白禁区。在 **B 站书签 → 齿轮 → 游戏与 UP 主** 中，可从 28 款预设中勾选鸣潮、战双帕弥什、无限暖暖等游戏，也可自行添加游戏进程和视频作者。适用于表中列出的 Windows 客户端，不包括模拟器和云游戏。
 
@@ -15,6 +15,8 @@
 | `Ctrl + PgDn` | 单屏时把小窗移到下一个角落 |
 
 切出游戏后释放热键。普通视频可使用前三个热键。进度、自动暂停、自动降音和游戏小窗针对已启用 UP 主的视频。
+
+**关闭 UAC 或使用内置管理员账户**　从 v3.1.1 起，无法切换到普通权限时，可选高权限连接或只用前三个热键。高权限连接会让遥控器以管理员权限操作已登录页面，由它启动的 B 站也可能获得管理员权限。只需要热键时选「否」即可。[查看两种模式](docs/usage.md#无法切换到普通权限时)
 
 ## 快速使用
 

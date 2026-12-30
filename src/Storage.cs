@@ -59,21 +59,26 @@ sealed class LocalFile
     {
         string dir = Path.GetDirectoryName(Path.GetFullPath(PathName));
         Directory.CreateDirectory(dir);
-        var tmp = PathName + ".tmp";
+        // Never truncate a pre-existing, predictable temp path when running as administrator.
+        var tmp = Path.Combine(dir, Path.GetRandomFileName());
         var bytes = new UTF8Encoding(false).GetBytes(json.Serialize(rows));
-        using (var f = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+        var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
         {
-            f.Write(bytes, 0, bytes.Length);
-            f.Flush(true);
+            using (stream)
+            {
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(true);
+            }
+            if (File.Exists(PathName))
+            {
+                string previous = broken ? PathName + ".invalid-" + DateTime.Now.ToString("yyyyMMddHHmmssfff") : PathName + ".bak";
+                File.Replace(tmp, PathName, previous, true);
+            }
+            else
+                File.Move(tmp, PathName);
         }
-
-        if (File.Exists(PathName))
-        {
-            string previous = broken ? PathName + ".invalid-" + DateTime.Now.ToString("yyyyMMddHHmmssfff") : PathName + ".bak";
-            File.Replace(tmp, PathName, previous, true);
-        }
-        else
-            File.Move(tmp, PathName);
+        finally { if (File.Exists(tmp)) File.Delete(tmp); }
         broken = false;
     }
 }

@@ -604,13 +604,13 @@ partial class Remote
         Caption(status, "", 22, 574 - trim, 415, 28, 12, Art.Gray);
         Caption(perm, "", 425, 574 - trim, 162, 28, 12, Art.Pink, true);
         perm.TextAlign = ContentAlignment.MiddleRight;
-        perm.Cursor = Cursors.Hand;
+        perm.Cursor = Admin ? Cursors.Default : Cursors.Hand;
         perm.Click += (s, e) =>
         {
             if (!KeysAvailable)
                 StartKeys();
         };
-        tips.SetToolTip(perm, "热键需要管理员权限。如果未授权，可单击重试。");
+        tips.SetToolTip(perm, Admin ? "遥控器已使用管理员权限，无需再次申请。" : "普通热键没有响应时，可在托盘申请权限。");
         status.Cursor = Cursors.Hand;
         status.Click += (s, e) => ShowGames();
         tips.SetToolTip(status, "点击查看已启用的游戏和运行权限。切出游戏即释放快捷键。");
@@ -894,7 +894,7 @@ partial class Remote
         if (!Visible)
             return;
         undoButton.Visible = guide.Undo?.Active == true;
-        perm.Text = requesting ? "等待管理员授权" : WorkerRunning ? "管理员热键已就绪" : !PanelOnly ? "普通权限热键" : "仅面板模式";
+        perm.Text = requesting ? "等待管理员授权" : !KeysAvailable ? "仅面板模式" : AdminKeys ? "管理员热键已就绪" : "普通权限热键";
         perm.ForeColor = KeysAvailable ? Color.FromArgb(17, 118, 100) : Art.Pink;
         bool online = guide.Online;
         if (connect.Symbol != (online ? "connected" : "link"))

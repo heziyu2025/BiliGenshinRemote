@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -273,32 +274,56 @@ internal static class StartupIdentity
         return string.Join(" ", safe);
     }
 
-    internal static void RestartNormally(string[] args)
+    // Only a split, elevated token should be sent back through Explorer.
+    // A non-null reason is shown when offering elevated integration or basic keys.
+    internal static string FallbackReason(int tokenKind, bool uacOff, bool builtin, bool retried)
     {
-        int kind, size;
+        if (tokenKind == 2) // TokenElevationTypeFull
+            return retried ? "重启后仍为管理员权限，请检查程序和快捷方式的「以管理员身份运行」。" : null;
+        if (uacOff) return "检测到 UAC 已关闭，当前桌面无法切换到普通权限。";
+        if (builtin) return "当前使用内置管理员账户，桌面没有普通权限会话。";
+        return tokenKind == 0 ? "无法读取 Windows 权限信息，当前进程仍以管理员权限运行。" :
+            "当前桌面未提供可用的普通权限会话。";
+    }
+
+    static bool UacDisabled()
+    {
+        try
+        {
+            return Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System",
+                "EnableLUA", null) is int value && value == 0;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is IOException)
+        {
+            return false;
+        }
+    }
+
+    internal static string RestartNormally(string[] args)
+    {
         using (var identity = WindowsIdentity.GetCurrent())
         {
-            if (!GetTokenInformation(identity.Token, 18, out kind, sizeof(int), out size) || kind != 2)
-            {
-                MessageBox.Show("当前 Windows 桌面没有可用的普通权限会话。常见于内置管理员账户或关闭了 UAC 的系统。请使用标准用户桌面，或恢复 UAC 后重新登录。为保护登录信息，未以高权限连接 B 站。", "原神攻略遥控器");
-                return;
-            }
+            if (!GetTokenInformation(identity.Token, 18, out int kind, sizeof(int), out int size) || size != sizeof(int))
+                kind = 0;
+            string reason = FallbackReason(kind, kind != 2 && UacDisabled(),
+                identity.User?.IsWellKnown(WellKnownSidType.AccountAdministratorSid) == true,
+                Array.IndexOf(args, "--from-explorer") >= 0);
+            if (reason != null) return reason;
         }
-        if (Array.IndexOf(args, "--from-explorer") < 0)
+        try
         {
-            try
-            {
-                // Ask the desktop's existing Explorer instance, not a second elevated process.
-                dynamic all = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39"), true));
-                object desktop = 0, root = null;
-                int hwnd;
-                dynamic explorer = all.FindWindowSW(ref desktop, ref root, 8, out hwnd, 1);
-                explorer.Document.Application.ShellExecute(Application.ExecutablePath,
-                    SafeArguments(args), Application.StartupPath, "open", 1);
-                return;
-            }
-            catch (Exception) { }
+            // Ask the desktop's existing Explorer instance, not a second elevated process.
+            dynamic all = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39"), true));
+            object desktop = 0, root = null;
+            int hwnd;
+            dynamic explorer = all.FindWindowSW(ref desktop, ref root, 8, out hwnd, 1);
+            explorer.Document.Application.ShellExecute(Application.ExecutablePath,
+                SafeArguments(args), Application.StartupPath, "open", 1);
+            return null;
         }
-        MessageBox.Show("无法切换到普通权限。请检查 EXE 属性中的「兼容性」和快捷方式的「高级」，取消「以管理员身份运行」。再从 Windows 资源管理器打开程序。", "原神攻略遥控器");
+        catch (Exception)
+        {
+            return "资源管理器未能以普通权限重启遥控器，请从桌面普通双击程序。";
+        }
     }
 }

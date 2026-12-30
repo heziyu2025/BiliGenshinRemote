@@ -27,6 +27,7 @@ internal sealed class PluginSettings
     public bool installed { get; set; }
     public bool hotkeys { get; set; }
     public bool elevated { get; set; }
+    public bool elevatedHost { get; set; }
 }
 
 internal sealed class ReleaseUpdates

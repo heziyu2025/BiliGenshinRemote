@@ -220,8 +220,15 @@ class Player
             return "请先用哔哩哔哩客户端打开视频";
         if (action == 0)
         {
-            if (Media != null && Media.TryTogglePlayPauseAsync().AsTask().GetAwaiter().GetResult())
-                return "已切换播放状态";
+            try
+            {
+                if (Media != null && Media.TryTogglePlayPauseAsync().AsTask().GetAwaiter().GetResult())
+                    return "已切换播放状态";
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || ex is COMException)
+            {
+                // Some desktops expose a media session but deny transport control.
+            }
             return Key(32) ? "已发送空格键" : "未找到可控制的播放窗口";
         }
 

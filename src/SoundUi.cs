@@ -272,7 +272,7 @@ partial class Remote
 
     void RefreshTrayText()
     {
-        string label = NameText + "\n" + status.Text + (lastBadge?.visible == true ? "\n" + lastBadge.text : "");
+        string label = NameText + (Basic ? " · 基础热键" : Admin ? " · 管理员" : "") + "\n" + status.Text + (lastBadge?.visible == true ? "\n" + lastBadge.text : "");
         tray.Text = label.Length <= 63 ? label : label.Substring(0, 63);
     }
 }

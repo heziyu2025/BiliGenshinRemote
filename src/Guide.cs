@@ -58,16 +58,19 @@ class Guide
     sealed class ConnectionPreference
     {
         public bool enabled { get; set; }
+        public bool elevated { get; set; }
     }
 
+    readonly bool elevated;
     readonly LocalFile preference;
     volatile bool allowIntegration;
     public bool IntegrationEnabled => allowIntegration;
 
-    internal static bool HasPermission(LocalFile preference)
+    internal static bool HasPermission(LocalFile preference, bool elevated = false)
     {
         var pref = preference.Read<ConnectionPreference>(x => true);
-        return pref.Length == 1 && pref[0].enabled && String.IsNullOrEmpty(preference.Warning);
+        return pref.Length == 1 && pref[0].enabled && (!elevated || pref[0].elevated) &&
+            String.IsNullOrEmpty(preference.Warning);
     }
 
     internal void AllowOnce() => allowIntegration = true;
@@ -76,7 +79,7 @@ class Guide
     {
         try
         {
-            preference.Write(new[] { new ConnectionPreference { enabled = enabled } });
+            preference.Write(new[] { new ConnectionPreference { enabled = enabled, elevated = enabled && elevated } });
             allowIntegration = enabled;
             return true;
         }
@@ -182,13 +185,14 @@ class Guide
     int displayed = -1;
     string feedback = "", feedbackUndo = "";
     Task loop;
-    public Guide(string path = null)
+    public Guide(string path = null, bool elevated = false)
     {
+        this.elevated = elevated;
         support = new SupportStore(path == null ? SupportStore.FileName : path + ".support.json");
         monitors = new PlayerScreens(path == null ? Folder : Path.GetDirectoryName(Path.GetFullPath(path)));
         Overlay = new OverlaySettings(path == null ? Path.Combine(Folder, "overlay.json") : path + ".overlay.json");
         preference = new LocalFile(path == null ? Path.Combine(Folder, "integration.json") : path + ".integration.json");
-        allowIntegration = HasPermission(preference);
+        allowIntegration = HasPermission(preference, elevated);
         Library = new Library(path ?? Path.Combine(Folder, "guides.json"));
         categories = new Categories(path == null ? Path.Combine(Folder, "categories.json") : path + ".categories.json");
         Rebuild();

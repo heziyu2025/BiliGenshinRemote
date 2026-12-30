@@ -14,6 +14,20 @@ partial class Remote
     const string ConnectDetail = "只在本机开启 B 站临时调试端口，将攻略列表送到 B 站主窗口和播放页，读取进度和字幕。其他本机程序也可能接触已登录的页面。可在托盘关闭连接，完全退出 B 站才会关闭端口。";
     const string UpdateDetail = "默认每天向 GitHub 查询一次正式版，仅提示，不自动下载安装。可在书签设置中关闭。";
 
+    const string ElevatedDetail = "遥控器当前具有管理员权限。由它启动的 B 站也可能以管理员权限运行，若已登录页面被其他程序控制，影响可能更大。";
+
+    internal static string ElevatedPrompt(string reason, bool panelOnly)
+    {
+        return reason + "\n\n" + ElevatedDetail + "\n" + ConnectDetail + "\n" + UpdateDetail +
+            "\n\n是　允许高权限连接（推荐）\n启用内嵌书签、进度等完整功能并记住授权。启动联动可另行在托盘设置中开启。" +
+            (panelOnly ? "\n否　退出，不启用热键" : "\n否　仅使用基础热键，不连接页面，本次有效") +
+            "\n取消　退出遥控器";
+    }
+
+    static DialogResult ChooseElevated(string reason, bool panelOnly) =>
+        MessageBox.Show(ElevatedPrompt(reason, panelOnly), "选择连接方式 · " + NameText,
+            MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+
     internal static bool InitialSetup(Guide guide, bool explicitSetup)
     {
         if (!File.Exists(ClientShortcuts.Client))
@@ -109,7 +123,7 @@ partial class Remote
             permissions = permissions?.Panel(),
             version = updates.Current, update = updates.Status, latest = updates.NewVersion,
             checking = updates.Busy, automatic = updates.Settings.automatic, installed = linked,
-            hotkeys = enabledMenu.Checked, elevated = WorkerRunning
+            hotkeys = enabledMenu.Checked, elevated = AdminKeys, elevatedHost = Admin
         };
         guide.Settings = state;
         automaticItem.Checked = state.automatic;
@@ -179,7 +193,7 @@ partial class Remote
             case "check": CheckForUpdates(true); break;
             case "keys": enabledMenu.Checked = !enabledMenu.Checked; break;
             case "admin":
-                if (!WorkerRunning && !requesting &&
+                if (!AdminKeys && !requesting &&
                     MessageBox.Show("只为游戏热键申请管理员权限？内嵌书签和 B 站仍以普通权限运行。",
                         NameText, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
                     StartKeys();
@@ -203,7 +217,7 @@ partial class Remote
             bool restore = linked;
             var text = restore ?
                 "恢复本机公共桌面、开始菜单和当前账户的任务栏快捷方式，卸载联动程序并退出遥控器？\n\n会保留攻略进度、原始备份和下载的文件。请完全退出 B 站以关闭当前端口。" :
-                SetupDetail + "\n\n" + ConnectDetail;
+                SetupDetail + "\n\n" + (Admin ? ElevatedDetail + "\n" : "") + ConnectDetail;
             if (MessageBox.Show(text, NameText, MessageBoxButtons.OKCancel, MessageBoxIcon.Information,
                 MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
             int result = ClientShortcuts.Configure(restore);

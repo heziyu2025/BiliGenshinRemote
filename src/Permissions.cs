@@ -211,7 +211,7 @@ partial class Remote
             var games = await Task.Run(GamePermissions.Scan);
             if (quitting || profile != GameRegistry.Current) return;
             observedOptions = profile;
-            var fresh = permissions.Observe(games, enabledMenu.Checked, WorkerRunning || requesting);
+            var fresh = permissions.Observe(games, enabledMenu.Checked, AdminKeys || requesting);
             if (permissions.Pending.Length == 0) permissionPrompt?.Hide();
             if (changed || permissions.Dirty) RefreshPlugin();
             if (fresh.Length == 0) return;
