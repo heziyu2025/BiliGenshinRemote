@@ -13,6 +13,7 @@ internal sealed class UpdatePreferences
     public string latest { get; set; }
     public string notified { get; set; }
     public bool failed { get; set; }
+    public bool viaMirror { get; set; }
     public bool hotkeys { get; set; } = true;
 }
 
@@ -33,7 +34,8 @@ internal sealed class PluginSettings
 internal sealed class ReleaseUpdates
 {
     const string Repo = "heziyu2025/BiliGenshinRemote";
-    const string Endpoint = "https://api.github.com/repos/" + Repo + "/releases/latest";
+    internal const string Endpoint = "https://api.github.com/repos/" + Repo + "/releases/latest";
+    internal const string Mirror = "https://gh-proxy.com/" + Endpoint;
     const int MaxSize = 512 * 1024;
     readonly LocalFile file;
     public readonly UpdatePreferences Settings;
@@ -42,6 +44,7 @@ internal sealed class ReleaseUpdates
     public string NewVersion => IsNewer(Settings.latest, Current) ? Settings.latest : null;
     // Never use an asset URL, HTML or command provided by a release response.
     public const string Releases = "https://github.com/" + Repo + "/releases/latest";
+    public const string Quark = "https://pan.quark.cn/s/15999d007d9a";
 
     public ReleaseUpdates(string path)
     {
@@ -61,11 +64,12 @@ internal sealed class ReleaseUpdates
     {
         get
         {
-            if (Busy) return "正在检查 GitHub 正式版…";
-            if (Settings.failed) return "暂时无法连接 GitHub，可稍后重试";
-            if (NewVersion != null) return "发现新版 v" + NewVersion;
-            if (Settings.lastCheck == 0) return "从 GitHub 检查最新正式版";
-            return "暂无新版 · " + new DateTime(Settings.lastCheck, DateTimeKind.Utc).ToLocalTime().ToString("MM-dd HH:mm") + " 已检查";
+            if (Busy) return "正在检查最新正式版…";
+            if (Settings.failed) return NewVersion == null ? "检查失败，可直接打开夸克网盘" : "检查失败 · 上次发现 v" + NewVersion;
+            if (Settings.lastCheck == 0) return "可手动检查最新正式版";
+            var source = Settings.viaMirror ? " · 备用源" : "";
+            if (NewVersion != null) return "发现新版 v" + NewVersion + source;
+            return "暂无新版 · " + new DateTime(Settings.lastCheck, DateTimeKind.Utc).ToLocalTime().ToString("MM-dd HH:mm") + source;
         }
     }
 
@@ -86,6 +90,7 @@ internal sealed class ReleaseUpdates
     sealed class Release
     {
         public string tag_name { get; set; }
+        public string html_url { get; set; }
         public bool? draft { get; set; }
         public bool? prerelease { get; set; }
     }
@@ -96,18 +101,19 @@ internal sealed class ReleaseUpdates
         var release = new JavaScriptSerializer { MaxJsonLength = MaxSize }.Deserialize<Release>(json);
         var tag = release?.tag_name;
         if (release?.draft != false || release.prerelease != false || string.IsNullOrEmpty(tag) ||
-            !tag.StartsWith("v", StringComparison.Ordinal) || !ValidVersion(tag.Substring(1)))
+            !tag.StartsWith("v", StringComparison.Ordinal) || !ValidVersion(tag.Substring(1)) ||
+            release.html_url != "https://github.com/" + Repo + "/releases/tag/" + tag)
             throw new InvalidDataException();
         return tag.Substring(1);
     }
 
-    internal static string Latest()
+    static string ReadRelease(string endpoint)
     {
-        var request = (HttpWebRequest)WebRequest.Create(Endpoint);
+        var request = (HttpWebRequest)WebRequest.Create(endpoint);
         request.UserAgent = "BiliGenshinRemote-UpdateCheck";
         request.Accept = "application/vnd.github+json";
         request.AllowAutoRedirect = false;
-        request.Timeout = request.ReadWriteTimeout = 10000;
+        request.Timeout = request.ReadWriteTimeout = 6000;
         using (var response = (HttpWebResponse)request.GetResponse())
         {
             if (response.StatusCode != HttpStatusCode.OK || response.ContentLength > MaxSize)
@@ -116,18 +122,32 @@ internal sealed class ReleaseUpdates
             {
                 var buffer = new char[MaxSize + 1];
                 int count = reader.ReadBlock(buffer, 0, buffer.Length);
-                return Parse(new string(buffer, 0, count));
+                if (count > MaxSize) throw new InvalidDataException();
+                return new string(buffer, 0, count);
             }
         }
     }
 
-    public async Task Check(Func<string> fetch)
+    public async Task Check(Func<string, string> fetch = null)
     {
         if (Busy) return;
         Busy = true;
+        if (fetch == null) fetch = ReadRelease;
         try
         {
-            Settings.latest = await Task.Run(fetch);
+            string version;
+            bool mirror = false;
+            try { version = await Task.Run(() => Parse(fetch(Endpoint))); }
+            catch (Exception)
+            {
+                mirror = true;
+                version = await Task.Run(() => Parse(fetch(Mirror)));
+                // A stale mirror must not clear a newer notification or report a downgrade.
+                if (IsNewer(Settings.latest, version))
+                    throw new InvalidDataException();
+            }
+            Settings.latest = version;
+            Settings.viaMirror = mirror;
             Settings.failed = false;
         }
         catch (Exception) { Settings.failed = true; }

@@ -13,6 +13,8 @@
   const icons = {
     settings: '<path d="M4 5h16M4 12h16M4 19h16"/><g fill="var(--surface)"><circle cx="9" cy="5" r="2.5"/><circle cx="15" cy="12" r="2.5"/><circle cx="9" cy="19" r="2.5"/></g>',
     update: '<path d="M20 5v5h-5M4 19v-5h5M5 9a7.5 7.5 0 0 1 14.5.5M19 15A7.5 7.5 0 0 1 4.5 14"/>',
+    cloud: '<path d="M6 18a5 5 0 0 1-.7-9.9 7 7 0 0 1 13.5 1.4A4.3 4.3 0 0 1 18 18M12 11v10m-3-3 3 3 3-3"/>',
+    external: '<path d="M13 4h7v7m0-7L10 14m-1-9H4v15h15v-5"/>',
     archive: '<path d="M3 4h18v4H3zM5 8v12h14V8M9 12h6"/>',
     finish: '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.7 2.7L16 9.3"/>',
     restore: '<path d="M4 10a8.3 8.3 0 1 1 2.2 8.1M4 4.5V10h5.5"/><path d="M12 8v4l3 2"/>',
@@ -86,8 +88,10 @@
     '<div class="prefBlock rosterLink"><button type="button" id="manageSupport" class="prefRow"><div><b>游戏与 UP 主</b><small id="supportCount">管理游戏预设和攻略作者</small></div>' + icon('arrow') + '</button></div>' +
     '<div class="prefBlock"><div class="prefRow"><div><b id="build"></b><small id="updateStatus" role="status"></small></div>' +
     '<button id="checkUpdate" class="prefAction">' + icon('update') + '<span>检查更新</span></button></div>' +
-    '<button id="download" class="prefAction" hidden>打开 GitHub 下载页</button>' +
-    '<div class="prefRow"><div><b>自动检查更新</b><small>每天查询 GitHub 正式版，仅提醒</small></div>' +
+    '<div class="downloads" role="group" aria-label="下载正式版">' +
+    '<button id="quark" class="prefAction">' + icon('cloud') + '夸克网盘下载</button>' +
+    '<button id="download" class="prefAction">' + icon('external') + 'GitHub 正式版</button></div>' +
+    '<div class="prefRow"><div><b>自动检查更新</b><small>每天检查一次，仅提醒。GitHub 失败时用 GH-Proxy 重试。</small></div>' +
     '<button role="switch" aria-label="自动检查更新" id="automatic"></button></div></div>' +
     '<div class="prefBlock"><div class="prefRow"><div><b>游戏热键</b><small>End 暂停或继续 · Del 回退 · PgDn 快进</small></div>' +
     '<button role="switch" aria-label="启用游戏热键" id="useKeys"></button></div>' +
@@ -146,8 +150,6 @@
     el('#updateStatus').textContent = state.update;
     el('#checkUpdate').disabled = !!state.checking;
     el('#checkUpdate span').textContent = state.checking ? '检查中' : '检查更新';
-    el('#download').hidden = !state.latest;
-    el('#download').textContent = state.latest ? '前往 GitHub 下载 v' + state.latest : '';
     host.classList.toggle('hasUpdate', !!state.latest);
     el('#automatic').setAttribute('aria-checked', String(!!state.automatic));
     el('#useKeys').setAttribute('aria-checked', String(!!state.hotkeys));
@@ -178,7 +180,7 @@
   }
   el('#settings').onclick = () => showPreferences(true);
   for (const [id, action] of Object.entries({
-    checkUpdate: 'check', automatic: 'auto', useKeys: 'keys', download: 'release', grant: 'admin',
+    checkUpdate: 'check', automatic: 'auto', useKeys: 'keys', download: 'release', quark: 'quark', grant: 'admin',
   })) el('#' + id).onclick = () => queue('setting', action);
   el('#setup').onclick = () => queue('setting', prefs?.installed ? 'uninstall' : 'install');
   live.setAttribute('aria-controls', 'guides');

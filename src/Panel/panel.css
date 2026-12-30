@@ -1662,7 +1662,7 @@ button.mini svg {
   gap: 8px;
   padding: 12px 0;
 }
-.prefRow + .prefRow, #download[hidden] + .prefRow { border-top: 1px solid var(--line); }
+.prefRow + .prefRow, .downloads + .prefRow { border-top: 1px solid var(--line); }
 .prefRow b { font-weight: 600; }
 .prefRow small, #preferences p {
   display: block;
@@ -1683,8 +1683,16 @@ button.mini svg {
 }
 .prefAction svg { width: 15px; height: 15px; }
 .prefAction:hover:enabled { background: var(--hot); }
-#download { width: 100%; color: #fff; background: var(--accent); }
-:host(.dark) #download { color: #22131b; }
+.downloads {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
+  gap: 8px;
+  padding-bottom: 12px;
+}
+.downloads .prefAction { padding: 8px 4px; }
+:host(.hasUpdate) #quark { color: #fff; background: var(--accent); }
+:host(.dark.hasUpdate) #quark { color: #22131b; }
+:host(.hasUpdate) #quark:hover { filter: brightness(1.08); }
 #setup.danger { color: var(--dim); }
 #setup.danger:hover { color: var(--accent); }
 #preferences [role=switch] {

@@ -12,7 +12,7 @@ partial class Remote
     DateTime nextCheck;
     const string SetupDetail = "把遥控器安装到 Program Files，备份并联动现有的 B 站桌面、开始菜单和本账户的任务栏快捷方式，保留原图标。公共快捷方式对其他未启用的账户仍普通启动。此操作需要一次 Windows 授权。";
     const string ConnectDetail = "只在本机开启 B 站临时调试端口，将攻略列表送到 B 站主窗口和播放页，读取进度和字幕。其他本机程序也可能接触已登录的页面。可在托盘关闭连接，完全退出 B 站才会关闭端口。";
-    const string UpdateDetail = "默认每天向 GitHub 查询一次正式版，仅提示，不自动下载安装。可在书签设置中关闭。";
+    const string UpdateDetail = "默认每天检查 GitHub 正式版，失败时通过第三方 GH-Proxy 重试。只提醒，不自动下载安装。可在书签设置中关闭。";
 
     const string ElevatedDetail = "遥控器当前具有管理员权限。由它启动的 B 站也可能以管理员权限运行，若已登录页面被其他程序控制，影响可能更大。";
 
@@ -91,7 +91,8 @@ partial class Remote
         settings.DropDownItems.Add("游戏与 UP 主", null, (s, e) => OpenSupport());
         settings.DropDownItems.Add(checkItem);
         settings.DropDownItems.Add(automaticItem);
-        settings.DropDownItems.Add("查看正式版下载页", null, (s, e) => OpenRelease());
+        settings.DropDownItems.Add("夸克网盘下载", null, (s, e) => OpenRelease(true));
+        settings.DropDownItems.Add("GitHub 正式版", null, (s, e) => OpenRelease(false));
         settings.DropDownItems.Add(new ToolStripSeparator());
         settings.DropDownItems.Add(setupItem);
         menu.Items.Add(settings);
@@ -151,7 +152,7 @@ partial class Remote
         }
         lastUserCheck = Environment.TickCount;
         triggeredCheck = manual;
-        var check = updates.Check(ReleaseUpdates.Latest);
+        var check = updates.Check();
         RefreshPlugin();
         await check;
         if (quitting) return;
@@ -160,7 +161,7 @@ partial class Remote
         if (version != null && !updates.Settings.failed &&
             (triggeredCheck || (updates.Settings.automatic && updates.Settings.notified != version)))
         {
-            Say("发现新版 v" + version + "，请在书签设置中查看下载页。");
+            Say(updates.Status + "，可在插件设置中选择夸克网盘或 GitHub 下载。");
             updates.Settings.notified = version;
             updates.Save();
         }
@@ -175,13 +176,17 @@ partial class Remote
         RefreshPlugin();
     }
 
-    void OpenRelease()
+    void OpenRelease(bool quark, bool confirm = false)
     {
+        string url = quark ? ReleaseUpdates.Quark : ReleaseUpdates.Releases;
+        string name = quark ? "夸克网盘" : "GitHub 正式版";
+        if (confirm && MessageBox.Show("在默认浏览器打开原神攻略遥控器的" + name + "下载页？\n\n" + url,
+            NameText, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
         try
         {
-            using (Process.Start(new ProcessStartInfo(ReleaseUpdates.Releases) { UseShellExecute = true })) { }
+            using (Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })) { }
         }
-        catch (Exception) { Say("未能打开 GitHub，请检查默认浏览器"); }
+        catch (Exception) { Say("未能打开" + name + "，请检查默认浏览器"); }
     }
 
     void FromSettings(string id)
@@ -198,11 +203,8 @@ partial class Remote
                         NameText, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
                     StartKeys();
                 break;
-            case "release":
-                if (MessageBox.Show("在默认浏览器打开原神攻略遥控器的 GitHub 正式版下载页？",
-                    NameText, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
-                    OpenRelease();
-                break;
+            case "release": OpenRelease(false, confirm: true); break;
+            case "quark": OpenRelease(true, confirm: true); break;
             case "install": if (!linked) ChangeInstallation(); break;
             case "uninstall": if (linked) ChangeInstallation(); break;
         }

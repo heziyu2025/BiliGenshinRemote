@@ -769,6 +769,8 @@ async function homeWindow(page) {
   await click('#settings');
   assert(await loc('#preferences').isVisible());
   assert(await loc('#download').isVisible());
+  assert(await loc('#quark').isVisible());
+  assert.equal(await loc('#quark').innerText(), '夸克网盘下载');
   assert(await loc('#query').isHidden());
   await shot('home-settings');
   assert.equal(await loc('#privilege').innerText(), '普通权限');
@@ -788,7 +790,7 @@ async function homeWindow(page) {
   await click('#sAdd');
   assert(await loc('#sCurrent').isHidden());
   await click('#back');
-  for (const [selector, id] of [['#checkUpdate','check'],['#automatic','auto'],['#download','release'],
+  for (const [selector, id] of [['#checkUpdate','check'],['#automatic','auto'],['#download','release'],['#quark','quark'],
       ['#grant','admin'],['#useKeys','keys'],['#setup','uninstall']]) {
     await click(selector);
     assert.deepEqual((await poll()).action, {op:'setting',id});
@@ -798,7 +800,13 @@ async function homeWindow(page) {
   state.automatic = false;
   await publish(null);
   assert.equal(await loc('#automatic').getAttribute('aria-checked'),'false');
-  assert(await loc('#download').isHidden());
+  assert(await loc('#download').isVisible());
+  assert(await loc('#quark').isVisible());
+  state.update = '检查失败，可直接打开夸克网盘';
+  await publish(null);
+  assert.equal(await loc('#updateStatus').innerText(), state.update);
+  await click('#quark');
+  assert.deepEqual((await poll()).action, {op:'setting',id:'quark'});
   await click('#setup');
   assert.equal((await poll()).action.id,'install');
   await page.keyboard.press('Escape');

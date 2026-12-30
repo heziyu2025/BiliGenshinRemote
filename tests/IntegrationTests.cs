@@ -16,10 +16,14 @@ internal static class IntegrationTests
     {
         Check(ReleaseUpdates.IsNewer("3.10.0", "3.9.9") && !ReleaseUpdates.IsNewer("3.0.0", "3.0.0") &&
             !ReleaseUpdates.IsNewer("2.8.3","3.0.0"), "Numerical comparison");
-        const string stable = "{\"tag_name\":\"v3.10.0\",\"draft\":false,\"prerelease\":false,\"html_url\":\"https://invalid.invalid\"}";
+        const string stable = "{\"tag_name\":\"v3.10.0\",\"draft\":false,\"prerelease\":false," +
+            "\"html_url\":\"https://github.com/heziyu2025/BiliGenshinRemote/releases/tag/v3.10.0\"}";
+        Check(ReleaseUpdates.Quark == "https://pan.quark.cn/s/15999d007d9a" &&
+            ReleaseUpdates.Releases == "https://github.com/heziyu2025/BiliGenshinRemote/releases/latest", "Fixed download pages");
         Check(ReleaseUpdates.Parse(stable) == "3.10.0", "Stable version");
         foreach (var bad in new[] { stable.Replace("false", "true"), stable.Replace("0\"", "0-rc.2\""),
-            stable.Replace("v3.", "https://example.com/v3."), "{}", "null", new string('0', 550000) })
+            stable.Replace("v3.", "https://example.com/v3."), stable.Replace("heziyu2025", "other"),
+            "{}", "null", new string('0', 550000) })
         {
             try { ReleaseUpdates.Parse(bad); throw new Exception("Invalid release accepted"); }
             catch (InvalidDataException) { }
@@ -27,18 +31,36 @@ internal static class IntegrationTests
         var link = new ReleaseUpdates(Path.GetFullPath("qa/version.json"));
         Check(link.Due(DateTime.UtcNow), "First automatic check");
         int hits = 0;
-        var check = link.Check(() => { Interlocked.Increment(ref hits); Thread.Sleep(150); return "99.1.1"; });
-        await link.Check(() => { Interlocked.Increment(ref hits); return "99.2.2"; });
+        var check = link.Check(url => { Interlocked.Increment(ref hits); Thread.Sleep(150); return stable.Replace("3.10.0", "99.1.1"); });
+        await link.Check(url => { Interlocked.Increment(ref hits); return stable; });
         await check;
         Check(hits == 1 && link.NewVersion == "99.1.1" && !link.Due(DateTime.UtcNow.AddHours(23)) &&
             link.Due(DateTime.UtcNow.AddHours(25)), "Coalesce and throttle");
-        await link.Check(() => { throw new IOException("offline"); });
-        Check(link.Settings.failed && link.NewVersion == "99.1.1" && !link.Due(DateTime.UtcNow.AddMinutes(10)) &&
+        var urls = new System.Collections.Generic.List<string>();
+        await link.Check(url => {
+            urls.Add(url);
+            if (url == ReleaseUpdates.Endpoint) throw new System.Net.WebException("timeout");
+            return stable.Replace("3.10.0", "99.1.2");
+        });
+        Check(urls.SequenceEqual(new[] { ReleaseUpdates.Endpoint, "https://gh-proxy.com/" + ReleaseUpdates.Endpoint }) &&
+            !link.Settings.failed && link.Settings.viaMirror && link.NewVersion == "99.1.2" &&
+            link.Status.Contains("备用源") && !link.Due(DateTime.UtcNow.AddHours(23)), "Mirror after timeout");
+        await link.Check(url => url == ReleaseUpdates.Endpoint ? "<html>blocked</html>" : stable.Replace("3.10.0", "99.1.3"));
+        Check(link.Settings.viaMirror && link.NewVersion == "99.1.3", "Mirror after malformed primary");
+        await link.Check(url => url == ReleaseUpdates.Endpoint ? "{}" : stable);
+        Check(link.Settings.failed && link.NewVersion == "99.1.3", "Stale mirror preserves update");
+        await link.Check(url => url == ReleaseUpdates.Endpoint ? "{}" : stable.Replace("3.10.0", "99.1.4").Replace("false", "true"));
+        Check(link.Settings.failed && link.NewVersion == "99.1.3", "Mirror rejects drafts and prereleases");
+        await link.Check(url => stable.Replace("3.10.0", "99.1.3"));
+        Check(!link.Settings.viaMirror && !link.Settings.failed, "Primary recovers");
+        urls.Clear();
+        await link.Check(url => { urls.Add(url); throw new IOException("offline"); });
+        Check(urls.Count == 2 && link.Settings.failed && link.NewVersion == "99.1.3" && !link.Due(DateTime.UtcNow.AddMinutes(10)) &&
             link.Due(DateTime.UtcNow.AddMinutes(61)), "Failure backoff and cache");
         link.Settings.automatic = false;
         link.Save();
         Check(!new ReleaseUpdates(Path.GetFullPath("qa/version.json")).Due(DateTime.UtcNow.AddDays(9)), "Preference persisted");
-        Console.WriteLine("PASS stable releases, version ordering, duplicate checks, scheduling, offline updates and opt-out");
+        Console.WriteLine("PASS stable versions, GitHub/mirror failover, stale cache, fixed download links, scheduling and opt-out");
     }
 
     static void BasicHotkeys()
