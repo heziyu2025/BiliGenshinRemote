@@ -336,6 +336,15 @@ async function recentui(page) {
   }));
   await poll();
   await shot('recentDark');
+  await page.evaluate(() => window.__yyGuideRemote2.update(null, true, '', {
+    kind: 'raised', id: '星铁|raised', text: '星铁 40%', detail: '攻略暂停 · 星铁 40% · 继续播放时 20%',
+    button: '恢复', visible: true, game: '星铁', audio: { mode: 'open', pauseLevel: 40, pauseTips: true }
+  }));
+  assert.equal(await loc('#soundChip span').innerText(), '星铁 40%');
+  assert(await loc('.volumeRow.raised').isVisible());
+  await shot('paused-volume');
+  await click('#soundToggle');
+  assert.deepEqual((await poll()).action, {op:'sound', id:'星铁|raised'});
   await ev("document.documentElement.className='light'");
   await poll();
   await shot('recentLight');
@@ -743,10 +752,11 @@ async function homeWindow(page) {
       '<div class="header_search--input" style="height:36px;width:min(36vw,300px);background:#292a2c;border-radius:6px"></div>' +
       '<div class="app_header--right-btns" style="width:132px;text-align:center">—　 □　 ×</div></div>';
   });
-  const state = { version: '3.0.0', installed: true, automatic: true, hotkeys: true,
-    latest: '3.1.0', update: '发现新版 v3.1.0' };
-  const publish = async data => page.evaluate(({data, state}) =>
-    window.__yyGuideRemote2.update(data, false, '', null, '', { enabled: true }, state), { data, state });
+  const state = { version: '3.2.0', installed: true, automatic: true, hotkeys: true,
+    autoInstall: true, canUpdate: true, latest: null, update: '暂无新版' };
+  const audio = { mode: 'open', pauseLevel: 40, pauseTips: true };
+  const publish = async data => page.evaluate(({data, state, audio}) =>
+    window.__yyGuideRemote2.update(data, false, '', {audio}, '', { enabled: true }, state), { data, state, audio });
   assert.equal(await ev(script), 'ready');
   await publish(sample);
   await page.evaluate(list => window.__yyGuideRemote2.update(null,false,'',null,'',null,null,list), JSON.parse(fromFile('roster.json')));
@@ -772,7 +782,37 @@ async function homeWindow(page) {
   assert(await loc('#quark').isVisible());
   assert.equal(await loc('#quark').innerText(), '夸克网盘下载');
   assert(await loc('#query').isHidden());
+  await page.setViewportSize({width:1280,height:1040});
+  await poll();
   await shot('home-settings');
+  assert.equal(await loc('#pauseLevel').inputValue(), '40');
+  assert(await loc('#updateNow').isHidden());
+  await loc('#pauseLevel').selectOption('50');
+  assert.deepEqual((await poll()).action, {op:'setting',id:'audio:pause-50'});
+  audio.pauseLevel = 20;
+  await publish(null);
+  assert(await loc('#tipsRow').isHidden());
+  audio.mode = 'off';
+  await publish(null);
+  assert(await loc('#pauseRow').isHidden());
+  audio.mode = 'open';
+  audio.pauseLevel = 40;
+  state.latest = '3.2.1';
+  state.update = '发现新版 v3.2.1 · 游戏退出后自动安装';
+  await publish(null);
+  assert(await loc('#updateNow').isVisible());
+  assert.equal(await loc('#autoInstall').getAttribute('aria-checked'), 'true');
+  await page.setViewportSize({width:360,height:420});
+  await poll();
+  assert(await loc('#preferences').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await loc('#autoInstall').scrollIntoViewIfNeeded();
+  await shot('settings-small');
+  await page.setViewportSize({width:1280,height:672});
+  await poll();
+  state.installing = true;
+  await publish(null);
+  for (const id of ['#automatic','#autoInstall','#updateNow','#checkUpdate','#setup']) assert(await loc(id).isDisabled());
+  state.installing = false;
   assert.equal(await loc('#privilege').innerText(), '普通权限');
   state.elevated = true;
   await publish(null);
@@ -791,6 +831,7 @@ async function homeWindow(page) {
   assert(await loc('#sCurrent').isHidden());
   await click('#back');
   for (const [selector, id] of [['#checkUpdate','check'],['#automatic','auto'],['#download','release'],['#quark','quark'],
+      ['#pauseTips','audio:tips-off'],['#audioEnabled','audio:off'],['#autoInstall','autoInstall'],['#updateNow','updateNow'],
       ['#grant','admin'],['#useKeys','keys'],['#setup','uninstall']]) {
     await click(selector);
     assert.deepEqual((await poll()).action, {op:'setting',id});
@@ -800,6 +841,9 @@ async function homeWindow(page) {
   state.automatic = false;
   await publish(null);
   assert.equal(await loc('#automatic').getAttribute('aria-checked'),'false');
+  assert(await loc('#autoInstall').isDisabled());
+  assert(await loc('#updateNow').isHidden());
+  console.log('PASS pause cap, transition notices, automatic updates, download/install state and narrow settings');
   assert(await loc('#download').isVisible());
   assert(await loc('#quark').isVisible());
   state.update = '检查失败，可直接打开夸克网盘';

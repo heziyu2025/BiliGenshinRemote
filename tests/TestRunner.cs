@@ -84,7 +84,18 @@ internal static class TestRunner
         Console.WriteLine("PASS connection opt-in, revocation, damaged preferences, allowed pages");
     }
 
-    public static int Main()
+    public static int Main(string[] args)
+    {
+        if (args.Length == 1 && args[0] == "--hold-image")
+        {
+            Console.WriteLine("ready");
+            Console.ReadLine();
+            return 0;
+        }
+        return RunTests();
+    }
+
+    static int RunTests()
     {
         try
         {

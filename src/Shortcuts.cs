@@ -220,6 +220,36 @@ internal static class ClientShortcuts
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool MoveFileEx(string from, string to, int flags);
 
+    // Both paths are in the protected install directory. Windows can rename a
+    // running image even when it cannot overwrite it. Keep the old image until
+    // the rename succeeds; a locked retired copy is removed on reboot.
+    internal static void ReplaceRunning(string staged, string installed)
+    {
+        CheckPath(staged);
+        CheckPath(installed);
+        string old = Path.Combine(Path.GetDirectoryName(installed), "retired-" + Guid.NewGuid().ToString("N") + ".exe");
+        try
+        {
+            try { File.Replace(staged, installed, old); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                if (File.Exists(old) || !File.Exists(staged)) throw;
+                File.Move(installed, old);
+                File.Move(staged, installed);
+            }
+        }
+        catch
+        {
+            if (!File.Exists(installed) && File.Exists(old)) File.Move(old, installed);
+            throw;
+        }
+        try { File.Delete(old); }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+        {
+            if (Same(installed, Installed)) MoveFileEx(old, null, 4);
+        }
+    }
+
     internal static bool UserLink(bool restore)
     {
         return Change(Pin, PinBackup, restore);

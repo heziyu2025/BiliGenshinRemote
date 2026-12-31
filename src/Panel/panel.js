@@ -86,13 +86,24 @@
     '</header>' +
     '<div id="preferences" hidden><div id="prefMain">' +
     '<div class="prefBlock rosterLink"><button type="button" id="manageSupport" class="prefRow"><div><b>游戏与 UP 主</b><small id="supportCount">管理游戏预设和攻略作者</small></div>' + icon('arrow') + '</button></div>' +
+    '<div class="prefBlock" id="audioPrefs" hidden>' +
+    '<div class="prefRow"><div><b>游戏自动降音</b><small>攻略播放时最多 20%，B 站音量不变</small></div>' +
+    '<button role="switch" aria-label="游戏自动降音" id="audioEnabled"></button></div>' +
+    '<div class="prefRow" id="pauseRow"><div><b>攻略暂停时</b><small>手动和自动暂停均生效，不超过原音量</small></div>' +
+    '<select id="pauseLevel" aria-label="攻略暂停时的游戏音量"><option value="20">保持 20%</option>' +
+    [30,40,50,60].map(n => '<option value="' + n + '">最多 ' + n + '%</option>').join('') +
+    '<option value="100">恢复原音量</option></select></div>' +
+    '<div class="prefRow" id="tipsRow"><b>暂停和继续时显示音量提示</b><button role="switch" aria-label="暂停和继续时显示音量提示" id="pauseTips"></button></div></div>' +
     '<div class="prefBlock"><div class="prefRow"><div><b id="build"></b><small id="updateStatus" role="status"></small></div>' +
     '<button id="checkUpdate" class="prefAction">' + icon('update') + '<span>检查更新</span></button></div>' +
+    '<button id="updateNow" class="prefAction" hidden></button>' +
     '<div class="downloads" role="group" aria-label="下载正式版">' +
     '<button id="quark" class="prefAction">' + icon('cloud') + '夸克网盘下载</button>' +
     '<button id="download" class="prefAction">' + icon('external') + 'GitHub 正式版</button></div>' +
-    '<div class="prefRow"><div><b>自动检查更新</b><small>每天检查一次，仅提醒。GitHub 失败时用 GH-Proxy 重试。</small></div>' +
-    '<button role="switch" aria-label="自动检查更新" id="automatic"></button></div></div>' +
+    '<div class="prefRow"><div><b>自动检查更新</b><small>每天检查一次，GitHub 失败时尝试备用源</small></div>' +
+    '<button role="switch" aria-label="自动检查更新" id="automatic"></button></div>' +
+    '<div class="prefRow"><div><b>自动下载安装</b><small id="installHelp"></small></div>' +
+    '<button role="switch" aria-label="自动下载安装" id="autoInstall"></button></div></div>' +
     '<div class="prefBlock"><div class="prefRow"><div><b>游戏热键</b><small>End 暂停或继续 · Del 回退 · PgDn 快进</small></div>' +
     '<button role="switch" aria-label="启用游戏热键" id="useKeys"></button></div>' +
     '<div class="prefRow"><div><b id="privilege"></b><small id="privilegeNote"></small></div>' +
@@ -148,8 +159,17 @@
     el('#settings').hidden = false;
     el('#build').textContent = '原神攻略遥控器 v' + state.version;
     el('#updateStatus').textContent = state.update;
-    el('#checkUpdate').disabled = !!state.checking;
+    el('#checkUpdate').disabled = !!state.checking || !!state.installing || !!state.ready;
     el('#checkUpdate span').textContent = state.checking ? '检查中' : '检查更新';
+    const canInstall = state.canUpdate && state.automatic;
+    el('#updateNow').hidden = !state.latest || !state.canUpdate;
+    el('#updateNow').disabled = !!state.installing || !!state.checking;
+    el('#updateNow').textContent = state.installing ? '正在下载安装…' : '下载并安装 v' + state.latest;
+    el('#installHelp').textContent = !state.canUpdate ? '启用启动联动并从已安装版本运行后可用' :
+      !state.automatic ? '先开启自动检查更新' : '游戏中延后，可能需系统授权，下次启动生效';
+    el('#automatic').disabled = !!state.installing;
+    el('#autoInstall').disabled = !canInstall || !!state.installing;
+    el('#autoInstall').setAttribute('aria-checked', String(!!(canInstall && state.autoInstall)));
     host.classList.toggle('hasUpdate', !!state.latest);
     el('#automatic').setAttribute('aria-checked', String(!!state.automatic));
     el('#useKeys').setAttribute('aria-checked', String(!!state.hotkeys));
@@ -162,6 +182,7 @@
     el('#installNote').textContent = state.installed ? '卸载会还原快捷方式，保留攻略记录' : '备份并联动现有的 B 站快捷方式';
     el('#setup').textContent = state.installed ? '卸载插件' : '启用联动';
     el('#setup').classList.toggle('danger', !!state.installed);
+    el('#setup').disabled = !!state.installing;
   }
   function showPreferences(show) {
     manager.close();
@@ -181,6 +202,7 @@
   el('#settings').onclick = () => showPreferences(true);
   for (const [id, action] of Object.entries({
     checkUpdate: 'check', automatic: 'auto', useKeys: 'keys', download: 'release', quark: 'quark', grant: 'admin',
+    autoInstall: 'autoInstall', updateNow: 'updateNow',
   })) el('#' + id).onclick = () => queue('setting', action);
   el('#setup').onclick = () => queue('setting', prefs?.installed ? 'uninstall' : 'install');
   live.setAttribute('aria-controls', 'guides');
@@ -371,6 +393,22 @@
   }
   let sound = null;
   const soundClicks = new Map();
+  function paintAudio(options) {
+    if (!options) return;
+    el('#audioPrefs').hidden = false;
+    const enabled = options.mode !== 'off';
+    const limit = options.mode === 'playing' ? 100 : options.pauseLevel;
+    el('#audioEnabled').setAttribute('aria-checked', String(enabled));
+    el('#pauseRow').hidden = !enabled;
+    el('#pauseLevel').value = String(limit);
+    el('#tipsRow').hidden = !enabled || limit === 20;
+    el('#pauseTips').setAttribute('aria-checked', String(options.pauseTips));
+  }
+  for (const [id, prefix] of [['audioEnabled', ''], ['pauseTips', 'tips-']]) {
+    const control = el('#' + id);
+    control.onclick = () => queue('setting', 'audio:' + prefix + (control.getAttribute('aria-checked') === 'true' ? 'off' : 'on'));
+  }
+  el('#pauseLevel').onchange = e => queue('setting', 'audio:pause-' + e.target.value);
   const audioRows = () => (sound?.games?.length ? sound.games : [sound]);
   function soundCommand(item) {
     const game = item?.game || 'default';
@@ -389,6 +427,7 @@
     host.classList.toggle('audioShown', shown);
     host.classList.toggle('softVolume', shown && ['bypass', 'manual', 'kept'].includes(sound.kind));
     host.classList.toggle('warnVolume', shown && sound.kind === 'error');
+    host.classList.toggle('pausedVolume', shown && sound.kind === 'raised');
     if (shown) {
       chip.querySelector('span').textContent = sound.text;
       const items = audioRows(),
@@ -406,6 +445,7 @@
         row.dataset.game = item.game || '';
         row.classList.toggle('soft', ['bypass', 'manual', 'kept'].includes(item.kind));
         row.classList.toggle('warn', item.kind === 'error');
+        row.classList.toggle('raised', item.kind === 'raised');
         row.innerHTML = icon('volume') + '<span class="trim"></span>';
         row.querySelector('span').textContent = multi
           ? item.detail.replace(/\s*·\s*B 站(?:音量)?不变$/, '')
@@ -1414,6 +1454,7 @@
         now,
         viewport: home || probe ? null : viewport(),
         ended: !home && !!video()?.ended,
+        seeking: !home && !!video()?.seeking,
         action: probe ? null : commands.shift(),
         routes: probe ? null : getRoutes(),
         showing: !panel.hidden,
@@ -1431,6 +1472,7 @@
         }
         manager.receive(roster);
       }
+      paintAudio(badge?.audio);
       if (!home && badge !== undefined) setSound(badge);
       receive(data);
       if (!home) setMini(second, settings);

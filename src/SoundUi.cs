@@ -99,6 +99,7 @@ sealed class SoundToast : Form
         notice = n;
         scale = dpi;
         timer.Stop();
+        timer.Interval = n.Kind == "raised" || n.Kind == "resumed" ? 1800 : 4200;
         int w = Math.Min(area.Width - 16, U(354)), height = U(83);
         Bounds = new Rectangle(area.Left + (area.Width - w) / 2, top ?? area.Top + Math.Min(U(50), area.Height / 16), w, height);
         using (var shape = new GraphicsPath())
@@ -127,7 +128,8 @@ sealed class SoundToast : Form
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(BackColor);
-        Color c = notice.Kind == "restored" ? Color.FromArgb(95, 232, 193) : notice.Kind == "error" ? Color.FromArgb(255, 143, 147) : Color.FromArgb(255, 204, 95);
+        Color c = notice.Kind == "raised" ? Color.FromArgb(143, 207, 255) :
+            notice.Kind == "restored" ? Color.FromArgb(95, 232, 193) : notice.Kind == "error" ? Color.FromArgb(255, 143, 147) : Color.FromArgb(255, 204, 95);
         int size = U(46), x = U(17), y = (Height - size) / 2;
         Art.Box(g, new Rectangle(x, y, size, size), c, U(14));
         Art.Glyph(g, notice.Kind == "restored" ? "check" : "volume", x + size / 2, y + size / 2, U(28), BackColor);
@@ -176,7 +178,7 @@ partial class Remote
         }
 
         var badge = guide?.Sound;
-        string mode = badge?.mode ?? "open";
+        var options = badge?.audio ?? new AudioPreference();
         var games = badge?.games ?? new SoundLine[0];
         if (games.Length == 0 && !String.IsNullOrEmpty(badge?.button))
             games = new SoundLine[]
@@ -191,23 +193,22 @@ partial class Remote
             if (!String.IsNullOrEmpty(row.button))
             {
                 string cmd = row.id;
-                list.Add(row.kind == "active" ? "恢复" + row.game + "原音量，本次不再降低" : "重新降低" + row.game + "音量", null, (s, e) => volume?.Request(cmd));
+                list.Add(row.Managed ? "恢复" + row.game + "原音量，本次不再降低" : "重新降低" + row.game + "音量", null, (s, e) => volume?.Request(cmd));
             }
         }
 
         list.Add(new ToolStripSeparator());
-        Action<string, string> choice = (value, text) =>
-        {
-            var item = new ToolStripMenuItem(text)
-            {
-                Checked = mode == value
-            };
-            item.Click += (s, e) => volume?.Request(value);
-            list.Add(item);
-        };
-        choice("open", "同时打开时降至 20%");
-        choice("playing", "仅播放攻略时降至 20%");
-        choice("off", "关闭自动降音");
+        bool enabled = options.mode != "off";
+        list.Add(new ToolStripMenuItem("自动降音 · 播放时最多 20%", null,
+            (s, e) => volume?.Request(enabled ? "off" : "on")) { Checked = enabled });
+        var limits = new ToolStripMenuItem("攻略暂停时 · " + AudioPreference.Label(options.Paused)) { Enabled = enabled };
+        foreach (int cap in AudioPreference.Limits)
+            limits.DropDownItems.Add(new ToolStripMenuItem(AudioPreference.Label(cap), null,
+                (s, e) => volume?.Request("pause-" + cap)) { Checked = options.Paused == cap });
+        list.Add(limits);
+        list.Add(new ToolStripMenuItem("暂停和继续时显示音量提示", null,
+            (s, e) => volume?.Request(options.pauseTips ? "tips-off" : "tips-on"))
+            { Checked = options.pauseTips, Enabled = enabled && options.Paused != 20 });
     }
 
     void StartVolume(int keepPid)
@@ -242,9 +243,9 @@ partial class Remote
         if (badge != null && badge != lastBadge)
         {
             lastBadge = badge;
-            bool on = badge.kind == "active", error = badge.kind == "error";
-            volumeButton.Text = on ? (badge.game?.Length > 3 ? "已降至 20%" : badge.text) : error ? "降音异常" : badge.kind == "off" ? "降音已关" : badge.kind == "bypass" ? "本次恢复" : badge.kind == "manual" ? "手动音量" : badge.kind == "kept" ? "游戏音量" : "游戏降音";
-            volumeButton.BackColor = on ? Color.FromArgb(255, 220, 133) : error ? Art.Soft : Art.Paper;
+            bool on = badge.Managed, error = badge.kind == "error", raised = badge.kind == "raised";
+            volumeButton.Text = on ? (badge.game?.Length > 3 ? (raised ? "攻略暂停" : "已降至 20%") : badge.text) : error ? "降音异常" : badge.kind == "off" ? "降音已关" : badge.kind == "bypass" ? "本次恢复" : badge.kind == "manual" ? "手动音量" : badge.kind == "kept" ? "游戏音量" : "游戏降音";
+            volumeButton.BackColor = raised ? Color.FromArgb(160, 212, 255) : on ? Color.FromArgb(255, 220, 133) : error ? Art.Soft : Art.Paper;
             volumeButton.ForeColor = on ? Color.FromArgb(89, 51, 4) : error ? Art.Pink : Art.Gray;
             volumeButton.AccessibleName = badge.detail + "，点击设置游戏降音";
             tips.SetToolTip(volumeButton, volumeButton.AccessibleName);

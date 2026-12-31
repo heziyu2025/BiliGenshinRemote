@@ -27,6 +27,7 @@ class GuideState
     public bool showing { get; set; }
     public bool full { get; set; }
     public bool ended { get; set; }
+    public bool seeking { get; set; }
     public VideoArea viewport { get; set; }
 }
 
@@ -34,6 +35,7 @@ class SoundLine
 {
     public string game { get; set; }
     public string id => game + "|" + kind;
+    internal bool Managed => kind == "active" || kind == "raised";
     public string kind { get; set; }
     public string text { get; set; }
     public string detail { get; set; }
@@ -45,10 +47,11 @@ class SoundLine
 
 sealed class SoundBadge : SoundLine
 {
+    public AudioPreference audio { get; set; }
     public string mode { get; set; }
     public SoundLine[] games { get; set; } = new SoundLine[0];
 
-    public bool Same(SoundBadge other) => SameLine(other) && mode == other.mode && games.Length == other.games.Length && games.Select((v, i) => v.SameLine(other.games[i])).All(v => v);
+    public bool Same(SoundBadge other) => SameLine(other) && audio == other.audio && mode == other.mode && games.Length == other.games.Length && games.Select((v, i) => v.SameLine(other.games[i])).All(v => v);
 }
 
 class Guide
@@ -142,7 +145,7 @@ class Guide
     public volatile bool Online, Stopping;
     public volatile Entry Current;
     public volatile Entry OpenGuide;
-    public volatile bool Ended;
+    public volatile bool Ended, Seeking;
     public volatile int GuideTick;
     public volatile SoundBadge Sound = null;
     public Action<string> ToggleSound = null;
@@ -330,20 +333,22 @@ class Guide
         bool multi = playback && Screen.AllScreens.Length > 1;
         bool open = state.showing && !view.Showing;
         view.Showing = state.showing;
-        var sound = playback ? Sound : null;
+        var sound = Sound;
         var overlay = playback && !multi ? Overlay.Current : null;
         var message = reply ? feedback : "";
         var settings = Settings;
         var roster = GameRegistry.Current;
         if (view.Sent >= 0 && !open && multi == view.Two && overlay == view.Overlay &&
-            roster == view.Roster && settings == view.Settings && message == "" && sound == view.Sound && (!state.showing || view.Sent == uiVersion))
+            roster == view.Roster && settings == view.Settings && message == "" &&
+            (playback ? sound == view.Sound : sound?.audio == view.Sound?.audio) && (!state.showing || view.Sent == uiVersion))
             return;
         string payload = view.Sent != uiVersion ? json.Serialize(Delta(view)) : "null";
         var receipt = Undo;
         string token = reply && receipt != null && receipt.Active && receipt.Message == message && receipt.Token == feedbackUndo ? receipt.Token : "";
         try
         {
-            await view.Link.Eval(K + ".update(" + payload + "," + (multi ? "true" : "false") + "," + json.Serialize(message) + "," + json.Serialize(sound) + "," + json.Serialize(token) + "," + json.Serialize(overlay) + "," + json.Serialize(view.Settings == settings && view.Sent >= 0 ? null : settings) + "," + (view.Sent >= 0 && roster == view.Roster ? "null" : json.Serialize(roster.Panel())) + ")");
+            object audio = playback ? (object)sound : new { audio = sound?.audio };
+            await view.Link.Eval(K + ".update(" + payload + "," + (multi ? "true" : "false") + "," + json.Serialize(message) + "," + json.Serialize(audio) + "," + json.Serialize(token) + "," + json.Serialize(overlay) + "," + json.Serialize(view.Settings == settings && view.Sent >= 0 ? null : settings) + "," + (view.Sent >= 0 && roster == view.Roster ? "null" : json.Serialize(roster.Panel())) + ")");
             view.Roster = roster;
             view.Settings = settings;
             view.Overlay = overlay;
@@ -422,8 +427,9 @@ class Guide
         // watching it in the overlay. Only credit the exact part shown by DWM.
         if (preview != null && !current.visible && DisplayedGuide == current.Id)
             current.visible = true;
-        OpenGuide = current;
         Ended = state.ended;
+        Seeking = state.seeking;
+        OpenGuide = current;
         GuideTick = tick;
         Preview = preview;
         Current = current != null && current.visible ? current : null;
@@ -491,7 +497,12 @@ class Guide
                         feedback = ChangeSupport(cmd);
                         break;
                     case "setting":
-                        SettingCommand?.Invoke(cmd.id);
+                        if (cmd.id?.StartsWith("audio:", StringComparison.Ordinal) == true)
+                        {
+                            var change = cmd.id.Substring(6);
+                            if (Sound?.audio?.Change(change) != null) ToggleSound?.Invoke(change);
+                        }
+                        else SettingCommand?.Invoke(cmd.id);
                         break;
                     case "manageSupport":
                     case "show":

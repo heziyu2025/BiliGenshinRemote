@@ -161,6 +161,12 @@ partial class Remote : Form
             return;
         }
 
+        if (args.Length == 2 && args[0] == "--update-shared")
+        {
+            Environment.ExitCode = Admin && ClientShortcuts.Current ? ReleaseInstaller.Install(args[1]) : 2;
+            return;
+        }
+
         if (args.Length == 1 && (args[0] == "--install-shared" || args[0] == "--restore-shared"))
         {
             Environment.ExitCode = Admin ? ClientShortcuts.Shared(args[0] == "--restore-shared") : 2;
@@ -474,7 +480,7 @@ partial class Remote : Form
                 }
                 PeriodicCheck();
                 if (ticks % 6 == 0) ScanGamePermissions();
-                if (followClient && !settingsBusy && !requesting && ticks % 8 == 0)
+                if (followClient && !settingsBusy && !installing && !requesting && ticks % 8 == 0)
                 {
                     absentChecks = ClientRunning() ? 0 : absentChecks + 1;
                     if (absentChecks >= 3)

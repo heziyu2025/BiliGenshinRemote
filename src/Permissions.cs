@@ -212,6 +212,7 @@ partial class Remote
             if (quitting || profile != GameRegistry.Current) return;
             observedOptions = profile;
             var fresh = permissions.Observe(games, enabledMenu.Checked, AdminKeys || requesting);
+            AutoInstallAfterScan();
             if (permissions.Pending.Length == 0) permissionPrompt?.Hide();
             if (changed || permissions.Dirty) RefreshPlugin();
             if (fresh.Length == 0) return;

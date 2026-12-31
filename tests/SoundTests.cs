@@ -58,6 +58,40 @@ class SoundTests
         Check(g.Writes == 1 && g.Level == .2f, "no repeated changes");
         c.Step(sessions, false);
         Check(g.Level == .21f && !c.Pending && !c.Active && c.LastRestore == 21, "restore original");
+        c.Step(sessions, true);
+        c.Step(sessions, true, 40);
+        Check(g.Level == .21f && c.Level == 21, "pause never exceeds original");
+        c.Step(sessions, true);
+        Check(g.Level == .2f, "resume from low baseline");
+        c.Step(sessions, false);
+        g.Level = .82f;
+        c.Step(sessions, true);
+        c.Step(sessions, true, 40);
+        int pausedWrites = g.Writes;
+        c.Step(sessions, true, 40);
+        Check(g.Level == .4f && c.Before == 82 && g.Writes == pausedWrites, "pause once and preserve baseline");
+        c = new VolumeAdjuster(path);
+        c.Step(sessions, false);
+        Check(g.Level == .82f && !c.Pending, "recover paused volume on restart");
+        foreach (var value in new[] { .2f, .4f, .37f })
+        {
+            File.WriteAllText(path, "[{\"key\":\"speaker:game\",\"instance\":\"session1\",\"original\":0.82,\"pending\":40}]");
+            g.Level = value;
+            c = new VolumeAdjuster(path);
+            c.Step(sessions, false);
+            Check(g.Level == (value == .37f ? value : .82f), "interrupted volume transition " + value);
+        }
+        g.Level = .69f;
+        c.Step(sessions, true);
+        g.Fail = true;
+        c.Step(sessions, true, 40);
+        Check(c.Failed && g.Level == .2f && c.Pending, "retain original on pause failure");
+        g.Fail = false;
+        c.Step(sessions, true, 40);
+        g.Level = .34f;
+        c.Step(sessions, true);
+        Check(g.Level == .34f && c.Overridden && !c.Pending, "manual volume during pause wins on resume");
+        c.ResetOverride();
         g.Level = .88f;
         c.Step(sessions, true);
         Check(g.Level == .2f && c.Before == 88, "absolute 20% for loud game");
@@ -147,6 +181,20 @@ class SoundTests
             paused = true
         };
         Check(GameVolume.Eligible(dummy, true, 25) && !GameVolume.Eligible(dummy, false, 10) && !GameVolume.Eligible(dummy, true, 5000), "verified player and heartbeat");
+        var pause = new GuidePause();
+        dummy.paused = false;
+        Check(!pause.Sample(dummy, true, false, false, 0), "initial play");
+        dummy.paused = true;
+        Check(!pause.Sample(dummy, true, false, true, 10) && !pause.Sample(dummy, true, false, true, 600) &&
+            !pause.Sample(null, true, false, false, 900), "no boost on seek or page gap");
+        Check(!pause.Sample(dummy, true, false, false, 1000) && pause.Sample(dummy, true, false, false, 1330) &&
+            pause.Sample(null, true, false, false, 1400), "stable pause and gap");
+        Check(!pause.Sample(dummy, true, true, false, 1800) && !pause.Sample(null, false, false, false, 1900),
+            "end card and closing are not pauses");
+        var pref = new AudioPreference();
+        Check(pref.Paused == 40 && pref.pauseTips && pref.Change("pause-200") == null &&
+            pref.Change("pause-100").Change("off").Change("on").Paused == 100 &&
+            pref.Change("pause-20").Change("tips-off").Paused == 20, "audio preference bounds and re-enable");
         dummy.owner = "111";
         Check(!GameVolume.Eligible(dummy, true, 0), "reject different creator");
         Check(GameRegistry.MatchProcess("YuanShen")?.Badge == "原神" && GameRegistry.MatchProcess("genshinimpact")?.Badge == "原神" &&

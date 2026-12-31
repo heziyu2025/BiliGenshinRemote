@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -9,6 +10,10 @@ using System.Web.Script.Serialization;
 internal sealed class UpdatePreferences
 {
     public bool automatic { get; set; } = true;
+    public bool autoInstall { get; set; } = true;
+    public string declined { get; set; }
+    public long lastAttempt { get; set; }
+    public string attempted { get; set; }
     public long lastCheck { get; set; }
     public string latest { get; set; }
     public string notified { get; set; }
@@ -25,6 +30,10 @@ internal sealed class PluginSettings
     public string latest { get; set; }
     public bool checking { get; set; }
     public bool automatic { get; set; }
+    public bool autoInstall { get; set; }
+    public bool installing { get; set; }
+    public bool ready { get; set; }
+    public bool canUpdate { get; set; }
     public bool installed { get; set; }
     public bool hotkeys { get; set; }
     public bool elevated { get; set; }
@@ -33,7 +42,7 @@ internal sealed class PluginSettings
 
 internal sealed class ReleaseUpdates
 {
-    const string Repo = "heziyu2025/BiliGenshinRemote";
+    internal const string Repo = "heziyu2025/BiliGenshinRemote";
     internal const string Endpoint = "https://api.github.com/repos/" + Repo + "/releases/latest";
     internal const string Mirror = "https://gh-proxy.com/" + Endpoint;
     const int MaxSize = 512 * 1024;
@@ -80,6 +89,19 @@ internal sealed class ReleaseUpdates
         return Settings.lastCheck == 0 || age < 0 || age >= TimeSpan.FromHours(Settings.failed ? 1 : 24).Ticks;
     }
 
+    internal enum Plan { None, WaitForGame, Start }
+    internal Plan PlanInstall(DateTime now, bool gameRunning) =>
+        !InstallDue(now) ? Plan.None : gameRunning ? Plan.WaitForGame : Plan.Start;
+
+    internal bool InstallDue(DateTime now)
+    {
+        if (Busy || Settings.failed || !Settings.automatic || !Settings.autoInstall || Due(now)) return false;
+        var target = NewVersion;
+        if (target == null || target == Settings.declined) return false;
+        return Settings.attempted != target || now.Ticks < Settings.lastAttempt ||
+            now.Ticks - Settings.lastAttempt >= TimeSpan.TicksPerDay;
+    }
+
     internal static bool ValidVersion(string v) =>
         v != null && Regex.IsMatch(v, @"\A(?:0|[1-9]\d{0,4})(?:\.(?:0|[1-9]\d{0,4})){2}\z", RegexOptions.CultureInvariant) &&
         Version.TryParse(v, out _);
@@ -89,13 +111,22 @@ internal sealed class ReleaseUpdates
 
     sealed class Release
     {
+        public Package[] assets { get; set; }
         public string tag_name { get; set; }
         public string html_url { get; set; }
         public bool? draft { get; set; }
         public bool? prerelease { get; set; }
     }
 
-    internal static string Parse(string json)
+    internal sealed class Package
+    {
+        public string name { get; set; }
+        public string state { get; set; }
+        public string digest { get; set; }
+        public long size { get; set; }
+    }
+
+    static Release ParseRelease(string json)
     {
         if (string.IsNullOrEmpty(json) || json.Length > MaxSize) throw new InvalidDataException();
         var release = new JavaScriptSerializer { MaxJsonLength = MaxSize }.Deserialize<Release>(json);
@@ -104,7 +135,22 @@ internal sealed class ReleaseUpdates
             !tag.StartsWith("v", StringComparison.Ordinal) || !ValidVersion(tag.Substring(1)) ||
             release.html_url != "https://github.com/" + Repo + "/releases/tag/" + tag)
             throw new InvalidDataException();
-        return tag.Substring(1);
+        return release;
+    }
+
+    internal static string Parse(string json) => ParseRelease(json).tag_name.Substring(1);
+
+    internal static Package LatestPackage(string version, out bool mirror, Func<string, string> fetch)
+    {
+        var release = FetchLatest(out mirror, fetch);
+        if (release.tag_name != "v" + version || release.assets == null) throw new InvalidDataException();
+        string name = "BiliGenshinRemote-" + version + "-win-x64.exe";
+        var assets = release.assets.Where(a => a?.name == name).ToArray();
+        if (assets.Length != 1 || assets[0].state != "uploaded" || assets[0].size < 4096 ||
+            assets[0].size > ReleaseInstaller.MaxBytes ||
+            !Regex.IsMatch(assets[0].digest ?? "", @"\Asha256:[0-9a-f]{64}\z"))
+            throw new InvalidDataException();
+        return assets[0];
     }
 
     static string ReadRelease(string endpoint)
@@ -128,24 +174,30 @@ internal sealed class ReleaseUpdates
         }
     }
 
+    static Release FetchLatest(out bool mirror, Func<string, string> fetch)
+    {
+        if (fetch == null) fetch = ReadRelease;
+        mirror = false;
+        try
+        {
+            return ParseRelease(fetch(Endpoint));
+        }
+        catch (Exception)
+        {
+            mirror = true;
+            return ParseRelease(fetch(Mirror));
+        }
+    }
+
     public async Task Check(Func<string, string> fetch = null)
     {
         if (Busy) return;
         Busy = true;
-        if (fetch == null) fetch = ReadRelease;
         try
         {
-            string version;
             bool mirror = false;
-            try { version = await Task.Run(() => Parse(fetch(Endpoint))); }
-            catch (Exception)
-            {
-                mirror = true;
-                version = await Task.Run(() => Parse(fetch(Mirror)));
-                // A stale mirror must not clear a newer notification or report a downgrade.
-                if (IsNewer(Settings.latest, version))
-                    throw new InvalidDataException();
-            }
+            string version = await Task.Run(() => FetchLatest(out mirror, fetch).tag_name.Substring(1));
+            if (mirror && IsNewer(Settings.latest, version)) throw new InvalidDataException();
             Settings.latest = version;
             Settings.viaMirror = mirror;
             Settings.failed = false;

@@ -11,13 +11,46 @@ sealed class VolumeRecord
     public string key { get; set; }
     public string instance { get; set; }
     public float original { get; set; }
+    // Older journals were always written at 20%. During a switch either value
+    // can be present in the mixer if Windows shuts down between the two writes.
+    public int limit { get; set; } = 20;
+    public int pending { get; set; }
+    internal float At(int cap) => Math.Min(original, cap / 100f);
+    internal bool Matches(float value) => VolumeAdjuster.Same(value, At(limit)) ||
+        (pending != 0 && VolumeAdjuster.Same(value, At(pending)));
 }
 
 sealed class AudioPreference
 {
     public string mode { get; set; } = "open";
+    public int pauseLevel { get; set; } = 40;
+    public bool pauseTips { get; set; } = true;
+    internal static readonly int[] Limits = { 20, 30, 40, 50, 60, 100 };
+    internal static bool Capped(int level) => level >= 20 && level <= 60 && level % 10 == 0;
+    internal int Paused => mode == "playing" ? 100 : pauseLevel;
+    internal static string Label(int level) => level == 100 ? "恢复原音量" : level == 20 ? "保持 20%" : "最多 " + level + "%";
 
     public static bool Valid(string mode) => mode == "open" || mode == "playing" || mode == "off";
+
+    internal AudioPreference Change(string action)
+    {
+        var next = (AudioPreference)MemberwiseClone();
+        next.pauseLevel = Paused;
+        switch (action)
+        {
+            case "off": next.mode = "off"; break;
+            case "on": next.mode = Paused == 100 ? "playing" : "open"; break;
+            case "tips-on": next.pauseTips = true; break;
+            case "tips-off": next.pauseTips = false; break;
+            default:
+                int cap = Limits.FirstOrDefault(n => action == "pause-" + n);
+                if (cap == 0 || mode == "off") return null;
+                next.pauseLevel = cap;
+                next.mode = cap == 100 ? "playing" : "open";
+                break;
+        }
+        return next;
+    }
 }
 
 // Session levels are absolute scalars, independent of the system volume.
@@ -37,11 +70,13 @@ sealed class VolumeAdjuster
     public bool Muted { get; private set; }
 
     public static int Percent(float value) => (int)Math.Round(100.0 * value, MidpointRounding.AwayFromZero);
-    static bool Same(float a, float b) => Math.Abs(a - b) < 0.00005f;
+    internal static bool Same(float a, float b) => Math.Abs(a - b) < 0.00005f;
     public VolumeAdjuster(string path)
     {
         journal = new LocalFile(path);
-        records = journal.Read<VolumeRecord>(r => r.original > Target && r.original <= 1 && !String.IsNullOrEmpty(r.key) && !String.IsNullOrEmpty(r.instance)).GroupBy(r => r.instance).Select(g => g.First()).ToList();
+        records = journal.Read<VolumeRecord>(r => r.original > Target && r.original <= 1 &&
+            AudioPreference.Capped(r.limit) && (r.pending == 0 || AudioPreference.Capped(r.pending)) &&
+            !String.IsNullOrEmpty(r.key) && !String.IsNullOrEmpty(r.instance)).GroupBy(r => r.instance).Select(g => g.First()).ToList();
     }
 
     public void ResetOverride()
@@ -67,9 +102,9 @@ sealed class VolumeAdjuster
     void Restore(IGameSound channel, VolumeRecord record)
     {
         float value = channel.Read();
-        if (Same(value, Target))
+        if (record.Matches(value))
         {
-            channel.SetLevel(record.original);
+            if (!Same(value, record.original)) channel.SetLevel(record.original);
             value = channel.Read();
             if (!Same(value, record.original))
             {
@@ -113,7 +148,7 @@ sealed class VolumeAdjuster
         if (found.Length != 1 || all.Count(x => x.Key == channel.Key) != 1)
             return;
         var record = found[0];
-        if (!Same(channel.Read(), Target))
+        if (!record.Matches(channel.Read()))
         {
             Drop(record);
             return;
@@ -123,8 +158,9 @@ sealed class VolumeAdjuster
         journal.Write(records.ToArray());
     }
 
-    public void Step(IList<IGameSound> sessions, bool want)
+    public void Step(IList<IGameSound> sessions, bool want, int limit = 20)
     {
+        if (!AudioPreference.Capped(limit)) throw new ArgumentOutOfRangeException(nameof(limit));
         Failed = false;
         LastRestore = -1;
         Before = -1;
@@ -139,11 +175,18 @@ sealed class VolumeAdjuster
                 var record = Lookup(channel);
                 if (record == null)
                     continue;
-                if (!Same(channel.Read(), Target))
+                float actual = channel.Read();
+                if (!record.Matches(actual))
                 {
                     if (owned.Contains(record.instance))
                         Overridden = true;
                     Drop(record);
+                }
+                else if (record.pending != 0)
+                {
+                    if (Same(actual, record.At(record.pending))) record.limit = record.pending;
+                    record.pending = 0;
+                    journal.Write(records.ToArray());
                 }
             }
             catch
@@ -159,7 +202,7 @@ sealed class VolumeAdjuster
             try
             {
                 var record = Lookup(channel);
-                if (!want)
+                if (!want || Overridden)
                 {
                     if (record != null)
                         Restore(channel, record);
@@ -170,15 +213,32 @@ sealed class VolumeAdjuster
 
                 float current = channel.Read();
                 bool muted = channel.Muted;
-                if (record == null && current > Target + 0.00005f && !muted)
+                bool first = record == null;
+                if (first && current > limit / 100f + 0.00005f && !muted)
                 {
                     record = new VolumeRecord
                     {
                         key = channel.Key,
                         instance = channel.Instance,
-                        original = current
+                        original = current,
+                        limit = limit
                     };
                     Store(record);
+                }
+                else if (!first && !record.Matches(current))
+                {
+                    Overridden = true;
+                    Drop(record);
+                    continue;
+                }
+                if (record != null && !muted && !Same(current, record.At(limit)))
+                {
+                    if (!first)
+                    {
+                        record.pending = limit;
+                        try { journal.Write(records.ToArray()); }
+                        catch { record.pending = 0; throw; }
+                    }
                     // The user may have moved the slider while the journal was being written.
                     if (!Same(channel.Read(), current))
                     {
@@ -187,22 +247,31 @@ sealed class VolumeAdjuster
                         continue;
                     }
 
-                    channel.SetLevel(Target);
+                    channel.SetLevel(record.At(limit));
                     current = channel.Read();
-                    if (!Same(current, Target))
+                    if (!Same(current, record.At(limit)))
                     {
                         Failed = true;
-                        Drop(record);
+                        if (!record.Matches(current)) Drop(record);
                         continue;
+                    }
+                    if (!first)
+                    {
+                        record.limit = limit;
+                        record.pending = 0;
+                        journal.Write(records.ToArray());
                     }
                 }
 
-                if (record != null && Same(current, Target))
+                if (record != null && record.Matches(current))
                 {
                     owned.Add(channel.Instance);
-                    Before = Percent(record.original);
-                    Level = Percent(current);
-                    Muted = muted;
+                    if (Before < 0 || !muted)
+                    {
+                        Before = Percent(record.original);
+                        Level = Percent(current);
+                        Muted = muted;
+                    }
                 }
                 else if (Level < 0 || Before < 0 && Muted && !muted)
                 {
@@ -248,7 +317,7 @@ sealed class GameTrack
     {
         if (Present && Last != null && Last.id == id && !String.IsNullOrEmpty(Last.button))
         {
-            bypass = Last.kind == "active";
+            bypass = Last.Managed;
             adjust.ResetOverride();
         }
     }
@@ -297,7 +366,7 @@ sealed class GameTrack
         report(new SoundNotice { Kind = kind, Title = title, Detail = detail, Game = Name, GamePid = screenPid });
     }
 
-    SoundLine State(string kind, string text, string detail, string button = "", bool show = true)
+    SoundLine State(string kind, string text, string detail, string button = "", bool show = true, bool tips = true)
     {
         var value = new SoundLine
         {
@@ -310,7 +379,19 @@ sealed class GameTrack
         };
         if (value.SameLine(Last))
             return Last;
-        if (kind == "active" && Last?.kind != "active")
+        bool transition = (kind == "raised" && Last?.Managed == true) ||
+            (kind == "active" && (Last?.kind == "raised" || Last?.kind == "paused")) ||
+            (kind == "paused" && Last?.Managed == true);
+        if (transition)
+        {
+            if (tips && (kind != "paused" || adjust.LastRestore >= 0))
+                Note(kind == "active" ? "resumed" : "raised", Name + "音量 " +
+                    (kind == "paused" ? adjust.LastRestore : adjust.Level) + "%",
+                    (kind == "active" ? "攻略继续播放" : "攻略已暂停") + "  ·  B 站音量不变");
+        }
+        else if (kind == "raised" && tips)
+            Note(kind, Name + "音量 " + adjust.Level + "%", "攻略已暂停  ·  播放时最多 20%");
+        else if (kind == "active" && Last?.kind != "active")
             Note(kind, Name + "音量已降至 20%", detail);
         else if (adjust.LastRestore >= 0 && kind != "active")
             Note("restored", Name + "音量已恢复至 " + adjust.LastRestore + "%", "已恢复原有设置  ·  B 站音量不变");
@@ -322,11 +403,14 @@ sealed class GameTrack
         return value;
     }
 
-    public SoundLine Update(bool open, bool playing, string mode)
+    public SoundLine Update(bool open, bool playing, AudioPreference options)
     {
+        string mode = options.mode;
         bool active = Present && open && mode != "off";
+        if (!active && !adjust.Pending && Last?.kind == "idle" && channels.Count == 0) return Last;
         bool wanted = GameVolume.Requested(mode, active, playing, bypass);
-        adjust.Step(channels, wanted);
+        int limit = playing || mode != "open" ? 20 : options.pauseLevel;
+        adjust.Step(channels, wanted, limit);
         if (!active)
             Release();
         if (adjust.Failed)
@@ -338,13 +422,18 @@ sealed class GameTrack
         if (adjust.Overridden)
             return State("manual", Name + "手动音量", Name + "保留手动音量  ·  B 站音量不变", "重新降低");
         if (!wanted)
-            return State("paused", "等待播放", "攻略播放时" + Name + "将降至 20%", "", false);
+            return State("paused", "等待播放", "攻略播放时" + Name + "将降至 20%", "", false, options.pauseTips);
         if (channels.Count == 0)
             return State("waiting", "等待游戏声音", Name + "暂时没有可调节的音频会话", "", false);
-        if (adjust.Active)
-            return State("active", Name + " 20%", Name + " " + adjust.Before + "% → 20%  ·  B 站音量不变", "恢复");
         if (adjust.Muted)
             return State("kept", Name + "已静音", "保留" + Name + "静音  ·  B 站音量不变");
+        if (adjust.Active)
+        {
+            if (limit > 20)
+                return State("raised", Name + " " + adjust.Level + "%", "攻略暂停 · " + Name + " " + adjust.Level +
+                    "% · 继续播放时 20%", "恢复", tips: options.pauseTips);
+            return State("active", Name + " 20%", Name + " " + adjust.Before + "% → 20%  ·  B 站音量不变", "恢复", tips: options.pauseTips);
+        }
         return State("kept", Name + " " + adjust.Level + "%", Name + " " + adjust.Level + "%，保持原值  ·  B 站不变");
     }
 
@@ -386,7 +475,9 @@ sealed class GameVolume : IDisposable
     readonly Stopwatch time = Stopwatch.StartNew();
     public readonly ConcurrentQueue<SoundNotice> Notices = new ConcurrentQueue<SoundNotice>();
     volatile bool stopping;
-    string mode;
+    AudioPreference options;
+    string mode => options.mode;
+    readonly GuidePause pause = new GuidePause();
     long nextScan, until;
     int keepPid;
     readonly Func<Dictionary<int, string>> gamesProvider;
@@ -400,7 +491,9 @@ sealed class GameVolume : IDisposable
         this.keepPid = keepPid;
         folder = folder ?? Guide.Folder;
         prefs = new LocalFile(Path.Combine(folder, "audio.json"));
-        mode = prefs.Read<AudioPreference>(p => AudioPreference.Valid(p.mode)).FirstOrDefault()?.mode ?? "open";
+        options = prefs.Read<AudioPreference>(p => AudioPreference.Valid(p.mode) &&
+            (AudioPreference.Capped(p.pauseLevel) || p.mode != "open" && p.pauseLevel == 100)).FirstOrDefault() ?? new AudioPreference();
+        if (options.mode == "playing") options.pauseLevel = 100;
         dataFolder = folder;
         SyncGames();
         thread = new Thread(Run)
@@ -473,10 +566,17 @@ sealed class GameVolume : IDisposable
         string action;
         while (actions.TryDequeue(out action))
         {
-            if (AudioPreference.Valid(action))
+            var change = options.Change(action);
+            if (change != null)
             {
-                prefs.Write(new[] { new AudioPreference { mode = action } });
-                mode = action;
+                try { prefs.Write(new[] { change }); }
+                catch (Exception)
+                {
+                    Report(new SoundNotice { Kind = "error", Title = "音量设置未保存", Detail = "请检查本地数据目录，仍使用原设置" });
+                    continue;
+                }
+                if ((mode == "off") != (change.mode == "off")) nextScan = 0;
+                options = change;
                 if (mode == "off")
                     foreach (var track in tracks)
                         track.Reset();
@@ -485,9 +585,8 @@ sealed class GameVolume : IDisposable
             {
                 foreach (var track in tracks)
                     track.Toggle(action);
+                nextScan = 0;
             }
-
-            nextScan = 0;
         }
     }
 
@@ -543,12 +642,13 @@ sealed class GameVolume : IDisposable
                 visible = true,
                 games = shown
             };
-        int count = shown.Count(x => x.kind == "active");
+        int count = shown.Count(x => x.Managed);
+        bool raised = shown.Any(x => x.kind == "raised");
         bool error = shown.Any(x => x.kind == "error");
         return new SoundBadge
         {
-            kind = error ? "error" : count > 0 ? "active" : "kept",
-            text = error ? "调音异常" : count > 0 ? count + " 款 20%" : "游戏音量",
+            kind = error ? "error" : raised ? "raised" : count > 0 ? "active" : "kept",
+            text = error ? "调音异常" : raised ? count + " 款 · 暂停" : count > 0 ? count + " 款 20%" : "游戏音量",
             detail = String.Join("  ·  ", shown.Select(s => s.text)) + "  ·  B 站音量不变",
             mode = mode,
             button = "查看",
@@ -559,6 +659,7 @@ sealed class GameVolume : IDisposable
 
     void Publish(SoundBadge badge)
     {
+        badge.audio = options;
         if (!badge.Same(guide.Sound))
             guide.Sound = badge;
     }
@@ -570,7 +671,7 @@ sealed class GameVolume : IDisposable
         long ms = time.ElapsedMilliseconds;
         var page = guide.OpenGuide;
         bool current = Eligible(page, guide.Online, unchecked(Environment.TickCount - guide.GuideTick));
-        if (current && !page.visible)
+        if (current && !page.visible && !pause.Known(page))
             current = PlayerMinimized(page);
         if (current)
             until = ms + 1150;
@@ -582,8 +683,9 @@ sealed class GameVolume : IDisposable
             Scan(enabled);
         }
 
-        bool playing = current && !page.paused && !guide.Ended;
-        var states = tracks.Select(t => t.Update(open, playing, mode)).ToArray();
+        bool paused = pause.Sample(current ? page : null, open, guide.Ended, guide.Seeking, ms);
+        bool playing = !paused && !(mode == "playing" && guide.Ended);
+        var states = tracks.Select(t => t.Update(open, playing, options)).ToArray();
         if (!enabled && !tracks.Any(t => t.Pending))
             nextScan = 0;
         Publish(Combine(states, mode, open));
@@ -627,4 +729,26 @@ sealed class SoundNotice
 {
     public int GamePid;
     public string Game, Kind, Title, Detail;
+}
+
+// Hold the last confirmed state across short page gaps. A seek or a split-second
+// pause while switching parts should not bring the game up over the narration.
+sealed class GuidePause
+{
+    string part;
+    bool paused;
+    long since = -1;
+    public bool Known(Entry page) => page != null && page.Id == part;
+
+    public bool Sample(Entry page, bool open, bool ended, bool seeking, long ms)
+    {
+        if (!open) { part = null; since = -1; return paused = false; }
+        if (page == null || seeking) { since = -1; return paused; }
+        bool first = part == null;
+        if (!Known(page)) { part = page.Id; since = -1; }
+        if (!page.paused || ended) { since = -1; return paused = false; }
+        if (since < 0) since = ms;
+        if (first || ms - since >= 320) paused = true;
+        return paused;
+    }
 }

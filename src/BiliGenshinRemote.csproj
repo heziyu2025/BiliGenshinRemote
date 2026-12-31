@@ -34,6 +34,7 @@
       <LogicalName>%(Filename)%(Extension)</LogicalName>
       <WithCulture>false</WithCulture>
     </EmbeddedResource>
+    <Compile Include="ReleaseInstaller.cs" />
     <None Include="remote.manifest;remote.ico" />
   </ItemGroup>
   <Target Name="CheckWindowsSDK" BeforeTargets="ResolveReferences">
