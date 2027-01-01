@@ -1670,6 +1670,14 @@ button.mini svg {
 }
 .prefRow + .prefRow, .downloads + .prefRow { border-top: 1px solid var(--line); }
 .prefRow b { font-weight: 600; }
+#keySummary { display: flex; flex-wrap: wrap; gap: 6px 12px; min-width: 0; }
+#keySummary span { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--dim); }
+#keySummary kbd {
+  color: var(--txt); background: var(--surface); border: 1px solid var(--line);
+  border-bottom-width: 2px; border-radius: 5px; padding: 2px 6px;
+  font: 600 12px/1.35 "Segoe UI", sans-serif;
+}
+#editKeys { flex: none; }
 #pauseLevel {
   color: var(--txt);
   background: var(--surface);

@@ -24,6 +24,8 @@ internal sealed class UpdatePreferences
 
 internal sealed class PluginSettings
 {
+    public string keyMode { get; set; }
+    public string[] keyNames { get; set; }
     public object permissions { get; set; }
     public string version { get; set; }
     public string update { get; set; }

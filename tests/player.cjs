@@ -680,6 +680,9 @@ async function singleScreen(page) {
   await click('#live');
   assert(await loc('#miniTools').isVisible());
   assert.equal(await loc('#miniToggle').getAttribute('aria-pressed'), 'false');
+  await ev("window.__yyGuideRemote2.update(null,false,'',null,'',{enabled:false},{hotkeys:true,keyNames:['F9','F7','F8','Alt+U','Alt+I']})");
+  assert.match(await loc('#miniToggle').getAttribute('title'), /Alt\+U.*Alt\+I/);
+  assert.equal(await loc('#cuePause span').textContent(), 'F9 继续');
   await click('#miniToggle');
   assert.equal((await poll()).action.id, 'on');
   await single(true);
@@ -752,7 +755,7 @@ async function homeWindow(page) {
       '<div class="header_search--input" style="height:36px;width:min(36vw,300px);background:#292a2c;border-radius:6px"></div>' +
       '<div class="app_header--right-btns" style="width:132px;text-align:center">—　 □　 ×</div></div>';
   });
-  const state = { version: '3.2.0', installed: true, automatic: true, hotkeys: true,
+  const state = { version: '3.3.0', keyMode: '自定义', keyNames: ['F8','Ctrl+J','Ctrl+L','Alt+Q','Alt+E'], installed: true, automatic: true, hotkeys: true,
     autoInstall: true, canUpdate: true, latest: null, update: '暂无新版' };
   const audio = { mode: 'open', pauseLevel: 40, pauseTips: true };
   const publish = async data => page.evaluate(({data, state, audio}) =>
@@ -785,6 +788,10 @@ async function homeWindow(page) {
   await page.setViewportSize({width:1280,height:1040});
   await poll();
   await shot('home-settings');
+  assert.equal(await loc('#keyMode').innerText(), '自定义');
+  assert.deepEqual(await loc('#keySummary kbd').allTextContents(), ['F8','Ctrl+J','Ctrl+L']);
+  await click('#editKeys');
+  assert.deepEqual((await poll()).action, {op:'setting', id:'editKeys'});
   assert.equal(await loc('#pauseLevel').inputValue(), '40');
   assert(await loc('#updateNow').isHidden());
   await loc('#pauseLevel').selectOption('50');

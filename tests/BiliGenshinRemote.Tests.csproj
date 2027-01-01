@@ -19,7 +19,7 @@
     <Reference Include="System.Drawing" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Web.Extensions" />
-    <Compile Include="TestRunner.cs;SupportTests.cs;IntegrationTests.cs;ArchiveTest.cs;GameTests.cs;LibraryTests.cs;QuestTest.cs;MultiSoundTest.cs;OverlayTests.cs;SoundTests.cs" />
+    <Compile Include="TestRunner.cs;HotkeyTests.cs;SupportTests.cs;IntegrationTests.cs;ArchiveTest.cs;GameTests.cs;LibraryTests.cs;QuestTest.cs;MultiSoundTest.cs;OverlayTests.cs;SoundTests.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

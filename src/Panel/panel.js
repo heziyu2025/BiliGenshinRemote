@@ -104,8 +104,9 @@
     '<button role="switch" aria-label="自动检查更新" id="automatic"></button></div>' +
     '<div class="prefRow"><div><b>自动下载安装</b><small id="installHelp"></small></div>' +
     '<button role="switch" aria-label="自动下载安装" id="autoInstall"></button></div></div>' +
-    '<div class="prefBlock"><div class="prefRow"><div><b>游戏热键</b><small>End 暂停或继续 · Del 回退 · PgDn 快进</small></div>' +
+    '<div class="prefBlock"><div class="prefRow"><div><b>游戏热键</b><small id="keyMode"></small></div>' +
     '<button role="switch" aria-label="启用游戏热键" id="useKeys"></button></div>' +
+    '<div class="prefRow" id="keyRow"><div id="keySummary"></div><button class="prefAction" id="editKeys">按键设置</button></div>' +
     '<div class="prefRow"><div><b id="privilege"></b><small id="privilegeNote"></small></div>' +
     '<button id="grant" class="prefAction">申请权限</button></div></div>' +
     '<div class="prefBlock"><div class="prefRow"><div><b id="installState"></b><small id="installNote"></small></div>' +
@@ -118,7 +119,7 @@
     '</div>' +
     '<div id="miniTools" role="group" aria-label="单屏游戏小窗" hidden>' +
     '<button id="miniToggle" type="button">' + icon('overlay') + '<span>游戏小窗</span></button>' +
-    '<select id="miniCorner" aria-label="小窗位置" title="小窗位置 · Ctrl + PgDn 换角"><option>左上角</option><option>右上角</option><option>右下角</option><option>左下角</option></select>' +
+    '<select id="miniCorner" aria-label="小窗位置" title="小窗位置"><option>左上角</option><option>右上角</option><option>右下角</option><option>左下角</option></select>' +
     '<select id="miniSize" aria-label="小窗大小" title="小窗大小"><option>小</option><option>标准</option><option>大</option></select></div>' +
     '<div id="soundLine" role="status" aria-live="polite" hidden></div>' +
     '<div id="now" hidden><div class="line"><span class="here">当前</span><span id="current" class="trim"></span><span id="activeDone" hidden>已完成</span><span id="time"></span></div><div id="partLine" class="line"><span id="number" class="tag"></span><span id="part" class="trim"></span></div><div class="track"><i class="fill"></i></div></div>' +
@@ -148,6 +149,7 @@
     el('#bar').setAttribute('aria-label', '攻略书签');
   }
   let prefs = null;
+  const bindingNames = () => prefs?.keyNames || ['End', 'Del', 'PgDn', 'Ctrl+End', 'Ctrl+PgDn'];
   const preferences = el('#preferences');
   el('#settings').hidden = true;
   const manager = installSupport(el, queue, notifySupport, position, home);
@@ -173,6 +175,17 @@
     host.classList.toggle('hasUpdate', !!state.latest);
     el('#automatic').setAttribute('aria-checked', String(!!state.automatic));
     el('#useKeys').setAttribute('aria-checked', String(!!state.hotkeys));
+    el('#keyMode').textContent = state.keyMode || '标准键盘';
+    const names = bindingNames();
+    const actions = ['暂停 / 继续', '回退', '快进'];
+    el('#keySummary').replaceChildren(...actions.map((label, i) => {
+      const item = document.createElement('span'), key = document.createElement('kbd');
+      key.textContent = names[i];
+      item.append(key, label);
+      return item;
+    }));
+    const resume = el('#cuePause span');
+    if (resume) resume.textContent = state.hotkeys ? names[0] + ' 继续' : '点击视频继续';
     el('#grant').disabled = !!state.elevated;
     el('#grant').textContent = state.elevated ? '已授权' : '申请权限';
     el('#privilege').textContent = state.elevatedHost ? '高权限连接' : state.elevated ? '管理员热键' : '普通权限';
@@ -201,7 +214,7 @@
   }
   el('#settings').onclick = () => showPreferences(true);
   for (const [id, action] of Object.entries({
-    checkUpdate: 'check', automatic: 'auto', useKeys: 'keys', download: 'release', quark: 'quark', grant: 'admin',
+    checkUpdate: 'check', automatic: 'auto', useKeys: 'keys', editKeys: 'editKeys', download: 'release', quark: 'quark', grant: 'admin',
     autoInstall: 'autoInstall', updateNow: 'updateNow',
   })) el('#' + id).onclick = () => queue('setting', action);
   el('#setup').onclick = () => queue('setting', prefs?.installed ? 'uninstall' : 'install');
@@ -239,7 +252,10 @@
     for (const node of [el('#mini'), el('#miniToggle')])
       node.setAttribute('aria-pressed', String(miniSettings.enabled));
     setTip(el('#mini'), title);
-    setTip(el('#miniToggle'), title + ' · Ctrl + End 临时隐藏或显示 · Ctrl + PgDn 换角');
+    const keys = bindingNames();
+    const enabled = prefs?.hotkeys !== false;
+    setTip(el('#miniToggle'), title + (enabled ? ' · ' + keys[3] + ' 临时隐藏或显示 · ' + keys[4] + ' 换角' : ''));
+    setTip(el('#miniCorner'), '小窗位置' + (enabled ? ' · ' + keys[4] + ' 换角' : ''));
     el('#miniToggle span').textContent = miniSettings.enabled ? '小窗已开' : '开启小窗';
     el('#miniCorner').selectedIndex = miniSettings.corner;
     el('#miniSize').selectedIndex = miniSettings.size;
@@ -1475,8 +1491,8 @@
       paintAudio(badge?.audio);
       if (!home && badge !== undefined) setSound(badge);
       receive(data);
-      if (!home) setMini(second, settings);
       paintSettings(plugin);
+      if (!home) setMini(second, settings);
       layout();
       if (message) notify(message, undo ? 5000 : 2100, undo || '');
       return true;

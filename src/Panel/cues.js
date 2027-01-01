@@ -18,7 +18,7 @@ function installCues(root, api) {
   toast.id = 'cuePause';
   toast.hidden = true;
   toast.setAttribute('role', 'status');
-  toast.innerHTML = '<b></b><span>End 继续</span>';
+  toast.innerHTML = '<b></b><span>点击视频继续</span>';
   root.append(toast);
   box.append(bar);
   const names = ['清怪', '对话', '剧情'],

@@ -487,9 +487,9 @@ partial class Remote
         Caption(guideInfo, "正在连接 B 站…", 22, 102, 535, 23, 12, Art.Gray);
         saveButton = ActionIcon("save", "", "保存定位点，继续播放后仍能回到这里", 548, 76, 38, 38, () => Command("save"), Art.Soft, Art.Pink);
         saveButton.Enabled = false;
-        ActionIcon("rewind", "Del", "回退  ·  Del", 22, 137, 180, 43, () => Dispatch(-1, false), Art.Paper, Art.Ink, true, 14);
-        ActionIcon("toggle", "End", "暂停或继续  ·  End", 212, 137, 184, 43, () => Dispatch(0, false), Art.Pink, Color.White, true, 14);
-        ActionIcon("forward", "PgDn", "快进  ·  PgDn", 406, 137, 180, 43, () => Dispatch(1, false), Art.Paper, Art.Ink, true, 14);
+        keyButtons[1] = ActionIcon("rewind", keyNames[1], "回退  ·  " + keyNames[1], 22, 137, 180, 43, () => Dispatch(-1, false), Art.Paper, Art.Ink, true, 14);
+        keyButtons[0] = ActionIcon("toggle", keyNames[0], "暂停或继续  ·  " + keyNames[0], 212, 137, 184, 43, () => Dispatch(0, false), Art.Pink, Color.White, true, 14);
+        keyButtons[2] = ActionIcon("forward", keyNames[2], "快进  ·  " + keyNames[2], 406, 137, 180, 43, () => Dispatch(1, false), Art.Paper, Art.Ink, true, 14);
         backButton = ActionIcon("back", "", "返回攻略列表", 12, 199, 34, 34, BackToList);
         backButton.Visible = false;
         Caption(sectionTitle, "攻略视频", 22, 198, 435, 33, 16, Art.Ink, true);

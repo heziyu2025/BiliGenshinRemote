@@ -118,6 +118,8 @@ partial class Remote
         linked = ClientShortcuts.IsInstalled;
         canUpdate = linked && ReleaseInstaller.InstalledMatches();
         enabledMenu.Checked = !PanelOnly && updates.Settings.hotkeys;
+        if (enabledMenu.Checked && keyboard.Compact && shortcuts.Value.mode == 0)
+            tray.ShowBalloonTip(5000, NameText + " · " + KeyMode, KeyHelp + "\n右键托盘可调整按键。", ToolTipIcon.Info);
         guide.SettingCommand = id =>
         {
             if (!quitting && IsHandleCreated)
@@ -136,7 +138,7 @@ partial class Remote
             latest = readyVersion == null ? updates.NewVersion : null,
             autoInstall = updates.Settings.autoInstall, installing = installing, canUpdate = canUpdate, ready = readyVersion != null,
             checking = updates.Busy, automatic = updates.Settings.automatic, installed = linked,
-            hotkeys = enabledMenu.Checked, elevated = AdminKeys, elevatedHost = Admin
+            hotkeys = enabledMenu.Checked, keyMode = KeyMode, keyNames = keyNames, elevated = AdminKeys, elevatedHost = Admin
         };
         guide.Settings = state;
         automaticItem.Checked = state.automatic;
@@ -321,6 +323,7 @@ partial class Remote
             case "autoInstall": ChangeAutoInstall(); break;
             case "updateNow": InstallUpdate(true); break;
             case "check": CheckForUpdates(true); break;
+            case "editKeys": EditHotkeys(); break;
             case "keys": enabledMenu.Checked = !enabledMenu.Checked; break;
             case "admin":
                 if (!AdminKeys && !requesting &&

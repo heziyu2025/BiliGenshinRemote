@@ -16,23 +16,11 @@ partial class Remote : Form
 {
     const string NameText = "原神攻略遥控器", RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "GenshinBiliRemote";
     const int FirstId = 0x5151;
-    readonly uint[] keys =
-    {
-        0x23,
-        0x2e,
-        0x22
-    };
     readonly int[] actions =
     {
         0,
         -1,
         1
-    };
-    readonly string[] keyNames =
-    {
-        "End",
-        "Del",
-        "PgDn"
     };
     readonly bool[] registered = new bool[3];
     readonly bool[] held = new bool[3];
@@ -263,7 +251,7 @@ partial class Remote : Form
 
     static void RunBasic(EventWaitHandle ev, string reason)
     {
-        // Read existing game choices only. Never connect to the client or save settings here.
+        // Game and keyboard choices are read-only on disk in this mode.
         try { new SupportStore(SupportStore.FileName); }
         catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
         {
@@ -328,8 +316,6 @@ partial class Remote : Form
         Controls.Add(label);
     }
 
-    const string KeyHelp = "End 暂停或继续  ·  Del 回退  ·  PgDn 快进";
-
     void NotifyBasic()
     {
         tray.ShowBalloonTip(6500, NameText + " · 基础热键模式",
@@ -341,6 +327,7 @@ partial class Remote : Form
     {
         menu.Items.Add(new ToolStripMenuItem("基础热键模式  ·  v" + ClientShortcuts.Version) { Enabled = false });
         menu.Items.Add(enabledMenu);
+        menu.Items.Add(Basic ? "按键设置（仅本次）" : "按键设置", null, (s, e) => EditHotkeys());
         // Allow games outside the default list without writing user files as administrator.
         var games = new ToolStripMenuItem("选择游戏（仅本次）");
         foreach (var game in GameRegistry.Current.Catalog)
@@ -371,10 +358,14 @@ partial class Remote : Form
         };
     }
 
-    internal Remote(EventWaitHandle ev, string basic = null)
+    internal Remote(EventWaitHandle ev, string basic = null, string keyPath = null)
     {
         showRequest = ev;
         basicReason = basic;
+        shortcuts = new HotkeyStore(keyPath ?? Path.Combine(Guide.Folder, "hotkeys.json"));
+        keyboard = KeyboardProfile.Detect();
+        bindings = shortcuts.Value.Resolve(keyboard.Compact);
+        keyNames = bindings.Select(HotkeyOptions.Label).ToArray();
         AutoScaleMode = AutoScaleMode.None;
         Text = NameText;
         using (var g = Graphics.FromHwnd(IntPtr.Zero))
@@ -448,6 +439,8 @@ partial class Remote : Form
         listener = SetWinEventHook(3, 3, IntPtr.Zero, onFocus, 0, 0, 0);
         tick.Tick += (s, e) =>
         {
+            if (deviceRefresh > 0 && editor == null && --deviceRefresh == 0 && shortcuts.Value.mode == 0)
+                RefreshBindings();
             if (Worker)
             {
                 if (owner.HasExited)
@@ -457,7 +450,11 @@ partial class Remote : Form
                 }
 
                 if (ticks % 4 == 0)
-                    try { if (workerSupport.Reload()) Sync(true); }
+                    try
+                    {
+                        if (workerSupport.Reload()) Sync(true);
+                        if (shortcuts.Reload()) RefreshBindings();
+                    }
                     catch (IOException) { }
                     catch (UnauthorizedAccessException) { }
                 bool enable = allowHotkeys.WaitOne(0);
@@ -522,6 +519,7 @@ partial class Remote : Form
         };
         menu.Items.Add("打开 B 站攻略书签", null, (s, e) => OpenBookmarks());
         menu.Items.Add(enabledMenu);
+        menu.Items.Add(Basic ? "按键设置（仅本次）" : "按键设置", null, (s, e) => EditHotkeys());
         menu.Items.Add(volumeItem);
         var gameMenu = menu.Items.Add("游戏检测与权限", null, (s, e) => ShowGames());
         menu.Opening += (s, e) => gameMenu.Text = "游戏检测与权限  ·  " + GameRegistry.All.Length + " 款";
@@ -759,7 +757,7 @@ partial class Remote : Form
 
             if (active && !registered[i])
             {
-                registered[i] = Native.RegisterHotKey(h, FirstId + i, 0x4000, keys[i]);
+                registered[i] = Native.RegisterHotKey(h, FirstId + i, 0x4000 | HotkeyOptions.Mod(bindings[i]), HotkeyOptions.Code(bindings[i]));
                 if (!registered[i])
                     failed.Add(keyNames[i]);
             }
@@ -767,8 +765,7 @@ partial class Remote : Form
 
         string err = String.Join("、", failed);
         if (!Worker && err != "" && lastError != err && tray.Visible)
-            tray.ShowBalloonTip(3500, NameText, err + (AdminKeys || Basic ? " 被占用，已启用备用检测。若无响应，请检查其他程序的快捷键。" :
-                " 注册失败。若按键无响应，可在书签设置中申请热键权限。"), ToolTipIcon.Warning);
+            tray.ShowBalloonTip(3500, NameText, err + " 注册失败，已启用备用检测。若快捷键被占用，请右键托盘打开「按键设置」换键。", ToolTipIcon.Warning);
         if (scan.Enabled != active || lastError != err)
         {
             Log(active ? game + " / " + (err == "" ? "三键已注册" : "注册冲突 " + err) + " / 备用检测已开" : "退出游戏前台或热键已停用");
@@ -793,10 +790,11 @@ partial class Remote : Form
 
         for (int i = 0; i < 3; i++)
         {
-            bool pressed = Down((int)keys[i]);
+            bool pressed = Down((int)HotkeyOptions.Code(bindings[i]));
             bool changed = pressed && !held[i];
             held[i] = pressed;
-            if (changed && !Down(16) && !Down(17) && !Down(18) && !Down(91) && !Down(92))
+            if (changed && !Down(91) && !Down(92) &&
+                HotkeyOptions.Mod(bindings[i]) == ((Down(16) ? 4u : 0u) | (Down(17) ? 2u : 0u) | (Down(18) ? 1u : 0u)))
                 Press(i);
         }
     }
@@ -812,17 +810,20 @@ partial class Remote : Form
 
     protected override void WndProc(ref Message m)
     {
+        // Coalesce device changes. Do not subscribe to a stream of keyboard input.
+        if (m.Msg == 0x219 && m.WParam.ToInt64() == 7) deviceRefresh = 4;
         if (m.Msg == 0x16 && m.WParam != IntPtr.Zero)
             volume?.Dispose();
         if (m.Msg == 0x312)
         {
             if (m.WParam.ToInt32() == OverlayToggle || m.WParam.ToInt32() == OverlayMove)
             {
-                OverlayShortcut(m.WParam.ToInt32());
+                if (HotkeyOptions.MatchesMessage(bindings[m.WParam.ToInt32() == OverlayToggle ? 3 : 4], m.LParam))
+                    OverlayShortcut(m.WParam.ToInt32());
                 return;
             }
             int i = m.WParam.ToInt32() - FirstId;
-            if (i >= 0 && i < 3 && registered[i])
+            if (i >= 0 && i < 3 && registered[i] && HotkeyOptions.MatchesMessage(bindings[i], m.LParam))
                 Press(i);
             return;
         }
@@ -906,6 +907,7 @@ partial class Remote : Form
         if (quitting)
             return;
         quitting = true;
+        editor?.Close();
         permissionPrompt?.Dispose();
         ResetOverlay();
         overlay?.Dispose();

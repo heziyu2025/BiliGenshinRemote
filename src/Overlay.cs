@@ -184,7 +184,7 @@ sealed class GuideOverlay : Form
 
     // Called only from the ordinary panel UI thread, never the elevated hotkey worker.
     internal bool Display(IntPtr window, VideoArea video, Rectangle area, OverlayOptions options, float scale,
-        bool canHide = true, bool canPlay = true)
+        bool canHide = true, bool canPlay = true, string resumeKey = "End", string hideKey = "Ctrl+End")
     {
         if (window != source || thumbnail == IntPtr.Zero)
         {
@@ -224,8 +224,8 @@ sealed class GuideOverlay : Form
         var entry = video.Guide;
         bool compact = Width < footer * 10;
         var left = "P" + entry.p + "   " + Entry.Clock(entry.sec);
-        var right = entry.paused ? (canPlay && !compact ? "已暂停  ·  End 继续" : "已暂停")
-            : (canHide && !compact ? "Ctrl + End 隐藏" : "播放中");
+        var right = entry.paused ? (canPlay && !compact ? "已暂停  ·  " + resumeKey + " 继续" : "已暂停")
+            : (canHide && !compact ? hideKey + " 隐藏" : "播放中");
         if (Width < footer * 6)
             left = (entry.paused ? "Ⅱ " : "▶ ") + Entry.Clock(entry.sec);
         int at = (int)(Width * Math.Min(1, entry.sec / Math.Max(1, entry.len)));

@@ -110,7 +110,9 @@ internal static class ClientShortcuts
         File.Copy(source, temporary);
         try
         {
-            if (File.Exists(destination))
+            if (Same(destination, Installed) && File.Exists(destination))
+                ReplaceRunning(temporary, destination);
+            else if (File.Exists(destination))
                 File.Replace(temporary, destination, null);
             else
                 File.Move(temporary, destination);

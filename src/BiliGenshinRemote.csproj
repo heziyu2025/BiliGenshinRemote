@@ -29,7 +29,7 @@
       <HintPath>$(WindowsMetadata)</HintPath>
       <Private>False</Private>
     </Reference>
-    <Compile Include="App.cs;Support.cs;Permissions.cs;IntegrationUi.cs;Shortcuts.cs;Updates.cs;AudioInterop.cs;Catalog.cs;Desktop.cs;Games.cs;GameList.cs;GameVolume.cs;Guide.cs;Overlay.cs;OverlayUi.cs;PageLink.cs;PanelScripts.cs;Player.cs;Screens.cs;SoundUi.cs;Storage.cs;Properties\AssemblyInfo.cs" />
+    <Compile Include="App.cs;Hotkeys.cs;KeyboardProfile.cs;HotkeyDialog.cs;Support.cs;Permissions.cs;IntegrationUi.cs;Shortcuts.cs;Updates.cs;AudioInterop.cs;Catalog.cs;Desktop.cs;Games.cs;GameList.cs;GameVolume.cs;Guide.cs;Overlay.cs;OverlayUi.cs;PageLink.cs;PanelScripts.cs;Player.cs;Screens.cs;SoundUi.cs;Storage.cs;Properties\AssemblyInfo.cs" />
     <EmbeddedResource Include="Panel\panel.js;Panel\support.js;Panel\cues.js;Panel\cue-rules.js;Panel\panel.css">
       <LogicalName>%(Filename)%(Extension)</LogicalName>
       <WithCulture>false</WithCulture>

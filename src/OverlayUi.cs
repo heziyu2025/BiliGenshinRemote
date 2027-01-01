@@ -53,7 +53,7 @@ partial class Remote
         items.Add(size);
         items.Add(corner);
         items.Add(new ToolStripSeparator());
-        items.Add(new ToolStripMenuItem("Ctrl + End  显示 / 隐藏    Ctrl + PgDn  换角") { Enabled = false });
+        items.Add(new ToolStripMenuItem(keyNames[3] + "  显示 / 隐藏    " + keyNames[4] + "  换角") { Enabled = false });
         items.Add(new ToolStripMenuItem(guide.Online ? "播放攻略视频，保持播放窗口未最小化" : "请连接 B 站并打开攻略视频") { Enabled = false });
     }
 
@@ -82,11 +82,10 @@ partial class Remote
     {
         if (active && h != IntPtr.Zero)
         {
-            const uint ctrl = 0x4002; // Ctrl and MOD_NOREPEAT
             if (!toggleRegistered)
-                toggleRegistered = Native.RegisterHotKey(h, OverlayToggle, ctrl, (uint)Keys.End);
+                toggleRegistered = Native.RegisterHotKey(h, OverlayToggle, 0x4000 | HotkeyOptions.Mod(bindings[3]), HotkeyOptions.Code(bindings[3]));
             if (!moveRegistered)
-                moveRegistered = Native.RegisterHotKey(h, OverlayMove, ctrl, (uint)Keys.PageDown);
+                moveRegistered = Native.RegisterHotKey(h, OverlayMove, 0x4000 | HotkeyOptions.Mod(bindings[4]), HotkeyOptions.Code(bindings[4]));
             return;
         }
         if (toggleRegistered)
@@ -182,7 +181,7 @@ partial class Remote
             var area = Rectangle.Intersect(Screen.FromHandle(lastFg).WorkingArea, GuideOverlay.ClientArea(lastFg));
             if (overlay == null)
                 overlay = new GuideOverlay();
-            if (overlay.Display(overlaySource, video, area, settings, scale, toggleRegistered, KeysAvailable && enabledMenu.Checked))
+            if (overlay.Display(overlaySource, video, area, settings, scale, toggleRegistered, KeysAvailable && enabledMenu.Checked, keyNames[0], keyNames[3]))
                 guide.DisplayedGuide = video.Guide.Id;
             else
                 HidePreview();

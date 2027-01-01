@@ -184,16 +184,17 @@ internal static class IntegrationTests
         {
             try
             {
+                HotkeyTests.Editor();
                 var none = SupportOptions.Initial();
                 none.enabled = new string[0];
                 GameRegistry.Apply(none);
                 using (var signal = new EventWaitHandle(false, EventResetMode.AutoReset))
-                using (var app = new Remote(signal, uac))
+                using (var app = new Remote(signal, uac, Path.GetFullPath("qa/basic.hotkeys.json")))
                 using (var stop = new System.Windows.Forms.Timer { Interval = 650 })
                 {
                     var items = app.menu.Items.OfType<ToolStripMenuItem>().ToArray();
                     Check(!app.Visible && app.IsHandleCreated && app.Controls.Count == 0 &&
-                        items.Length == 5 && items[0].Text.Contains("基础热键") && items.Last().Text == "退出",
+                        items.Length == 6 && items.Any(i => i.Text.StartsWith("按键设置")) && items[0].Text.Contains("基础热键") && items.Last().Text == "退出",
                         "Basic mode has a hotkey handle and tray only");
                     var toggle = items.Single(i => i.Text == "启用游戏热键");
                     Check(toggle.Checked, "Hotkeys on by default");
