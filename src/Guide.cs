@@ -23,6 +23,7 @@ class GuideState
     public RouteInfo[] routes { get; set; }
     public Entry now { get; set; }
     public GuideCommand action { get; set; }
+    public bool blockedCreator { get; set; }
     public bool showing { get; set; }
     public bool full { get; set; }
     public bool ended { get; set; }
@@ -75,6 +76,7 @@ class Guide
             String.IsNullOrEmpty(preference.Warning);
     }
 
+    internal bool PersistentConnection => allowIntegration && HasPermission(preference, elevated);
     internal void AllowOnce() => allowIntegration = true;
 
     public bool SetIntegration(bool enabled)
@@ -100,6 +102,7 @@ class Guide
     readonly PlayerScreens monitors;
     public readonly OverlaySettings Overlay;
     public volatile VideoArea Preview;
+    internal volatile bool BlockedCreator, PlaybackPanelOpen;
     internal volatile string DisplayedGuide;
     int metaVersion = -1, uiVersion = 0;
     void Rebuild()
@@ -237,6 +240,7 @@ class Guide
     async Task Offline(string message)
     {
         Preview = null;
+        BlockedCreator = false;
         Online = false;
         Current = null;
         OpenGuide = null;
@@ -436,6 +440,8 @@ class Guide
         // watching it in the overlay. Only credit the exact part shown by DWM.
         if (preview != null && !current.visible && DisplayedGuide == current.Id)
             current.visible = true;
+        BlockedCreator = current == null && state.blockedCreator;
+        PlaybackPanelOpen = state.showing;
         Ended = state.ended;
         Seeking = state.seeking;
         OpenGuide = current;

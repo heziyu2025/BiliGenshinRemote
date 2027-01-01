@@ -51,16 +51,21 @@ function installSupport(el, queue, notify, position, home) {
   for (const field of [key, label]) field.onkeydown = e => {
     if (e.key === 'Enter' && !e.isComposing) submit(key.value, label.value);
   };
-  el('#sCurrent').onclick = () => {
-    if (home) return;
+  function currentCreator() {
+    if (home) return null;
     const store = document.querySelector('#app')?.__vue_app__?.config?.globalProperties?.$pinia?._s?.get('usePlayerStore');
     const view = store?.videoData?.View;
     const query = window.getPlayerResumeInfo?.()?.query;
     const cid = store?.cid || query?.cid;
     if (!view?.owner?.mid || !view.bvid || store.adLoading || store.dataLoading ||
         (query?.bvid && query.bvid !== view.bvid) || !cid ||
-        !view.pages?.some(p => String(p.cid) === String(cid))) return notify('请先打开视频，等加载完成后再试');
-    submit(String(view.owner.mid), String(view.owner.name || ''));
+        !view.pages?.some(p => String(p.cid) === String(cid))) return null;
+    return { uid: String(view.owner.mid), name: String(view.owner.name || '').slice(0, 24) };
+  }
+  el('#sCurrent').onclick = () => {
+    const owner = currentCreator();
+    if (!owner) return notify('请先打开视频，等加载完成后再试');
+    submit(owner.uid, owner.name);
   };
   function render() {
     if (!visible() || !data) return;
@@ -176,9 +181,25 @@ function installSupport(el, queue, notify, position, home) {
   for (const [button, key] of [['sDefault','default'],['sAll','all'],['sNone','none']])
     el('#' + button).onclick = () => send('presets', { key });
   const chip = el('#accessChip'), banner = el('#accessNotice');
-  chip.onclick = banner.onclick = () => queue('setting','admin');
+  chip.onclick = banner.onclick = (event) => {
+    if (event.isTrusted) queue('setting','admin');
+  };
   return {
-    visible, open, close,
+    visible, open, close, currentCreator,
+    configureCreator() {
+      open();
+      if (!data) return;
+      const owner = currentCreator();
+      if (!owner) return;
+      if (data.creators.some(c => c.uid === owner.uid)) {
+        query.value = owner.uid;
+        render();
+      } else {
+        edit(true);
+        key.value = owner.uid;
+        label.value = owner.name;
+      }
+    },
     receive(next) {
       data = next;
       el('#supportCount').textContent = '已启用 ' + data.games.filter(g => g.enabled).length + ' 款游戏 · ' +

@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 // Keep the full Unicode paths even when the Windows system locale is not Chinese.
@@ -77,9 +78,8 @@ internal static class ClientShortcuts
     internal static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "BiliGenshinRemote");
     internal static readonly string Installed = Path.Combine(Root, "原神攻略遥控器.exe");
     internal static string Client => Remote.ClientStartInfo(false).FileName;
-    internal static string Pin => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\哔哩哔哩.lnk");
-    internal static string PinBackup => Path.Combine(Guide.Folder, "Originals", "Taskbar.lnk");
+    static string Taskbar => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
 
     internal static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     internal static bool Stock(string target, string args) => Same(target, Client) && string.IsNullOrWhiteSpace(args);
@@ -170,14 +170,62 @@ internal static class ClientShortcuts
         }
     }
 
+    // Preserve separate backups and AppUserModelIDs for numbered Windows pins.
+    internal static IEnumerable<KeyValuePair<string, string>> Candidates(string folder, string originals, string label)
+    {
+        if (String.IsNullOrEmpty(folder) || !Directory.Exists(folder)) yield break;
+        if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) yield break;
+        foreach (string path in Directory.GetFiles(folder, "哔哩哔哩*.lnk", SearchOption.TopDirectoryOnly))
+        {
+            var match = Regex.Match(Path.GetFileName(path), @"\A哔哩哔哩( \([1-9][0-9]{0,8}\))?\.lnk\z", RegexOptions.IgnoreCase);
+            if (!match.Success || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
+            yield return new KeyValuePair<string, string>(path, Path.Combine(originals, label + match.Groups[1].Value + ".lnk"));
+        }
+    }
+
     static IEnumerable<KeyValuePair<string, string>> Common()
     {
         string originals = Path.Combine(Root, "Originals");
-        yield return new KeyValuePair<string, string>(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "哔哩哔哩.lnk"), Path.Combine(originals, "Desktop.lnk"));
-        yield return new KeyValuePair<string, string>(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "哔哩哔哩.lnk"), Path.Combine(originals, "StartMenu.lnk"));
+        foreach (var pair in Candidates(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), originals, "Desktop"))
+            yield return pair;
+        foreach (var pair in Candidates(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), originals, "StartMenu"))
+            yield return pair;
     }
 
-    // Only the protected install folder and the two public shortcuts are handled here.
+    static IEnumerable<KeyValuePair<string, string>> Personal()
+    {
+        string originals = Path.Combine(Guide.Folder, "Originals");
+        foreach (var pair in Candidates(Taskbar, originals, "Taskbar")) yield return pair;
+        foreach (var pair in Candidates(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), originals, "UserDesktop"))
+            yield return pair;
+        foreach (var pair in Candidates(Environment.GetFolderPath(Environment.SpecialFolder.Programs), originals, "UserStartMenu"))
+            yield return pair;
+    }
+
+    internal static bool NeedsSharedRepair()
+    {
+        foreach (var p in Common())
+            if (Change(p.Key, p.Value, false, true)) return true;
+        return false;
+    }
+
+    internal static List<KeyValuePair<string, string>> ChangeBatch(IEnumerable<KeyValuePair<string, string>> links, bool restore)
+    {
+        var changed = new List<KeyValuePair<string, string>>();
+        try
+        {
+            foreach (var pair in links)
+                if (Change(pair.Key, pair.Value, restore)) changed.Add(pair);
+            return changed;
+        }
+        catch
+        {
+            foreach (var pair in changed) Change(pair.Key, pair.Value, !restore);
+            throw;
+        }
+    }
+
+    // Elevated work stays in the protected install directory and public shortcut locations.
     internal static int Shared(bool restore)
     {
         try
@@ -191,17 +239,7 @@ internal static class ClientShortcuts
                     return 4;
                 AtomicCopy(Application.ExecutablePath, Installed);
             }
-            var changed = new List<KeyValuePair<string, string>>();
-            try
-            {
-                foreach (var pair in Common())
-                    if (Change(pair.Key, pair.Value, restore)) changed.Add(pair);
-            }
-            catch
-            {
-                foreach (var pair in changed) Change(pair.Key, pair.Value, !restore);
-                throw;
-            }
+            ChangeBatch(Common(), restore);
             if (restore && File.Exists(Installed))
             {
                 if (FileVersionInfo.GetVersionInfo(Installed).ProductName != Application.ProductName) return 4;
@@ -252,17 +290,19 @@ internal static class ClientShortcuts
         }
     }
 
-    internal static bool UserLink(bool restore)
+    internal static int RepairPersonal() => ChangeBatch(Personal(), false).Count;
+
+    static void RollbackRestore(List<KeyValuePair<string, string>> restored)
     {
-        return Change(Pin, PinBackup, restore);
+        if (restored != null && IsInstalled) ChangeBatch(restored, false);
     }
 
     internal static int Configure(bool restore)
     {
-        bool pinRestored = false;
+        List<KeyValuePair<string, string>> restored = null;
         try
         {
-            if (restore) pinRestored = UserLink(true);
+            if (restore) restored = ChangeBatch(Personal(), true);
             var info = new ProcessStartInfo(Application.ExecutablePath, restore ? "--restore-shared" : "--install-shared")
             {
                 UseShellExecute = true, Verb = "runas", WorkingDirectory = Application.StartupPath
@@ -272,21 +312,20 @@ internal static class ClientShortcuts
                 child.WaitForExit();
                 if (child.ExitCode != 0)
                 {
-                    if (pinRestored && IsInstalled && child.ExitCode != 5) UserLink(false);
+                    if (child.ExitCode != 5) RollbackRestore(restored);
                     return child.ExitCode;
                 }
             }
             if (!restore)
             {
-                try { UserLink(false); }
+                try { RepairPersonal(); }
                 catch (Exception) { return 6; }
             }
             return 0;
         }
         catch (Exception ex)
         {
-            if (pinRestored && IsInstalled)
-                try { UserLink(false); } catch (Exception) { }
+            try { RollbackRestore(restored); } catch (Exception) { }
             var win = ex as System.ComponentModel.Win32Exception;
             return win != null && win.NativeErrorCode == 1223 ? 1 : 2;
         }

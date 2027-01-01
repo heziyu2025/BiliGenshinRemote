@@ -28,6 +28,13 @@ internal static class IntegrationTests
             try { ReleaseUpdates.Parse(bad); throw new Exception("Invalid release accepted"); }
             catch (InvalidDataException) { }
         }
+        var prefPath = Path.GetFullPath("qa/mini-preference.json");
+        File.WriteAllText(prefPath, "[{\"hotkeys\":false}]");
+        var pref = new ReleaseUpdates(prefPath);
+        Check(!pref.Settings.legacyMini && !pref.Settings.hotkeys, "existing users get separate menu without changing hotkeys");
+        pref.Settings.legacyMini = true;
+        Check(pref.Save() && new ReleaseUpdates(prefPath).Settings.legacyMini, "restore legacy mini menu across restarts");
+        Console.WriteLine("PASS separate menu default and persisted rollback");
         var link = new ReleaseUpdates(Path.GetFullPath("qa/version.json"));
         Check(link.Due(DateTime.UtcNow), "First automatic check");
         int hits = 0;
@@ -280,6 +287,33 @@ internal static class IntegrationTests
             restored.Save();
         }
         Check(!ClientShortcuts.Change(path, backup, false), "Do not replace customized links");
+        string folder = Path.GetFullPath("qa/pins"), originals = Path.Combine(folder, "backups");
+        Directory.CreateDirectory(folder);
+        foreach (var name in new [] {"哔哩哔哩","哔哩哔哩 (2)","哔哩哔哩 (30)","哔哩哔哩 (3)","哔哩哔哩直播姬","哔哩哔哩 (4)"})
+        {
+            using (var shortcut = new ShortcutFile(Path.Combine(folder,name + ".lnk"), true))
+            {
+                shortcut.TargetPath = name.EndsWith("(4)") ? Application.ExecutablePath : original.FileName;
+                shortcut.Description = name;
+                if (name.EndsWith("(3)")) shortcut.Arguments = "--keep";
+                shortcut.Save();
+            }
+        }
+        var links = ClientShortcuts.Candidates(folder, originals, "Taskbar").ToList();
+        Check(links.Count == 5 && ClientShortcuts.ChangeBatch(links,false).Count == 3, "Only plain and numbered stock pins");
+        Check(File.Exists(Path.Combine(originals,"Taskbar (2).lnk")) &&
+            ClientShortcuts.ChangeBatch(links,false).Count == 0, "Individual numbered backups");
+        File.Copy(Path.Combine(originals,"Taskbar (2).lnk"),Path.Combine(folder,"哔哩哔哩 (2).lnk"),true);
+        Check(ClientShortcuts.ChangeBatch(links,false).Count == 1, "Recreated taskbar pin repaired");
+        Check(ClientShortcuts.ChangeBatch(links,true).Count == 3, "Restore all pins");
+        foreach (var pair in links)
+            using (var before = new ShortcutFile(pair.Key))
+                Check(before.Description == Path.GetFileNameWithoutExtension(pair.Key), "Preserve independent original metadata");
+        Func<bool> skip = () => { throw new Exception("Unexpected port check"); };
+        Check(Remote.MissingConnection(true,true,false,() => false) && !Remote.MissingConnection(true,true,false,() => true) &&
+            !Remote.MissingConnection(false,true,false,skip) && !Remote.MissingConnection(true,false,false,skip) &&
+            !Remote.MissingConnection(true,true,true,skip), "Reconnect only for missing port on authorized live client");
+        Console.WriteLine("PASS numbered pin repair, matching backups, exclusion and reconnect conditions");
         Console.WriteLine("PASS local shortcut backup, activation, repeated setup, restoration and customized links");
     }
 }

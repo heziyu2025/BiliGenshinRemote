@@ -127,6 +127,75 @@ sealed class VideoArea
     }
 }
 
+// A separate owned window keeps the entire video surface click-through, even
+// while the pointer is moving between the video and this one interactive area.
+sealed class OpenPlayerButton : Form
+{
+    internal OpenPlayerButton()
+    {
+        AutoScaleMode = AutoScaleMode.None;
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        DoubleBuffered = true;
+        Cursor = Cursors.Hand;
+        Text = "打开 B 站";
+        BackColor = Color.FromArgb(38, 39, 47);
+        ResizeRedraw = true;
+    }
+
+    protected override bool ShowWithoutActivation => true;
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            // The WinForms TopMost setter can activate the form on first use.
+            cp.ExStyle |= 0x08000000 | 0x80 | 0x8; // NOACTIVATE | TOOLWINDOW | TOPMOST
+            return cp;
+        }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        // Deliver the click without activating this form before the mouse-up.
+        if (m.Msg == 0x21) { m.Result = (IntPtr)3; return; } // WM_MOUSEACTIVATE, MA_NOACTIVATE
+        base.WndProc(ref m);
+    }
+
+    internal static Rectangle Place(Rectangle video, int unit)
+    {
+        int gap = Math.Min(unit / 3, Math.Min(video.Width, video.Height) / 10);
+        int height = Math.Min(unit * 5 / 4, video.Height - 2 * gap);
+        int width = Math.Min(unit * 4, video.Width - 2 * gap);
+        return new Rectangle(video.Right - gap - width, video.Top + gap, width, height);
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Invalidate(); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        bool active = Bounds.Contains(Cursor.Position);
+        var accent = Color.FromArgb(255, 132, 169);
+        Art.Box(g, ClientRectangle, accent, Height / 4);
+        Art.Box(g, Rectangle.Inflate(ClientRectangle, -1, -1), active ? Art.Pink : BackColor, Height / 4);
+        bool compact = Width < Height * 3;
+        float h = Math.Min(Height, Width);
+        float x = compact ? Width / 2f : h * .53f, y = Height / 2f, a = h * .17f;
+        using (var pen = new Pen(active ? Color.White : accent, Math.Max(1, h * .065f)))
+        {
+            g.DrawLine(pen, x - a, y + a, x + a, y - a);
+            g.DrawLines(pen, new[] { new PointF(x - a, y - a), new PointF(x + a, y - a), new PointF(x + a, y + a) });
+        }
+        if (!compact)
+            using (var font = new Font("Microsoft YaHei UI", h * .42f, FontStyle.Bold, GraphicsUnit.Pixel))
+                Art.Text(g, Text, font, new Rectangle(Height, 0, Width - Height, Height), Color.White);
+    }
+}
+
 sealed class GuideOverlay : Form
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -158,19 +227,34 @@ sealed class GuideOverlay : Form
     [DllImport("user32.dll")]
     static extern bool ClientToScreen(IntPtr h, ref Point pt);
 
+    [DllImport("user32.dll")]
+    static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    // A transparent layered window receives no mouse-enter/leave events.
+    readonly Timer hoverTimer = new Timer { Interval = 40 };
+    readonly OpenPlayerButton open = new OpenPlayerButton();
+    const double NormalOpacity = .995;
     IntPtr thumbnail, source;
     Rectangle lastCrop, lastDestination;
     string timeLabel = "", actionLabel = "";
     int progress, footer;
-    public GuideOverlay()
+    public GuideOverlay(Action<string> notify = null)
     {
         AutoScaleMode = AutoScaleMode.None;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         BackColor = Color.FromArgb(27, 29, 35);
-        TopMost = true;
-        Opacity = .995;
+        Opacity = NormalOpacity;
+        hoverTimer.Tick += (s, e) => UpdateHover(Cursor.Position);
+        open.MouseClick += (s, e) =>
+        {
+            if (e.Button != MouseButtons.Left) return;
+            if (!Native.IsWindowVisible(source) || Native.IsIconic(source) || !Player.IsBili(source))
+                notify?.Invoke("请先还原 B 站播放窗口。");
+            else if (!SetForegroundWindow(source))
+                notify?.Invoke("未能切回 B 站，请按 Alt + Tab 切换。");
+        };
         DoubleBuffered = true;
         Text = "攻略悬浮窗";
     }
@@ -181,8 +265,8 @@ sealed class GuideOverlay : Form
         get
         {
             var cp = base.CreateParams;
-            // WS_EX_NOACTIVATE | TOOLWINDOW | LAYERED | TRANSPARENT
-            cp.ExStyle |= 0x08000000 | 0x80 | 0x80000 | 0x20;
+            // WS_EX_NOACTIVATE | TOOLWINDOW | TOPMOST | LAYERED | TRANSPARENT
+            cp.ExStyle |= 0x08000000 | 0x80 | 0x8 | 0x80000 | 0x20;
             return cp;
         }
     }
@@ -266,8 +350,27 @@ sealed class GuideOverlay : Form
             Invalidate();
         }
         if (!Visible)
+        {
             Show();
+            hoverTimer.Start();
+        }
+        UpdateHover(Cursor.Position);
         return true;
+    }
+
+    internal void UpdateHover(Point pointer)
+    {
+        bool hover = Visible && Bounds.Contains(pointer);
+        if (hover)
+        {
+            var video = new Rectangle(Location, new Size(Width, Height - footer));
+            var target = OpenPlayerButton.Place(video, footer);
+            if (open.Bounds != target) open.Bounds = target;
+            if (!open.Visible) open.Show(this);
+        }
+        else if (open.Visible) open.Hide();
+        double opacity = hover ? .50 : NormalOpacity;
+        if (Opacity != opacity) Opacity = opacity;
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -289,7 +392,12 @@ sealed class GuideOverlay : Form
     public void Clear()
     {
         if (Visible)
+        {
+            hoverTimer.Stop();
+            open.Hide();
             Hide();
+            Opacity = NormalOpacity;
+        }
         if (thumbnail != IntPtr.Zero)
             DwmUnregisterThumbnail(thumbnail);
         thumbnail = source = IntPtr.Zero;
@@ -298,8 +406,12 @@ sealed class GuideOverlay : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !IsDisposed)
+        {
             Clear();
+            hoverTimer.Dispose();
+            open.Dispose();
+        }
         base.Dispose(disposing);
     }
 }

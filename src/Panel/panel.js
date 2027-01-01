@@ -74,12 +74,27 @@
     btn('main', '1 号屏 · 恢复窗口', 'main') +
     btn('second', '2 号屏 · 界面最大化', 'second') +
     '</div>' +
+    '<aside id="miniMenu" role="dialog" aria-label="小窗设置" hidden>' +
+    '<div class="popHead">' + icon('overlay') + '<strong>游戏小窗</strong>' +
+    '<button type="button" id="popToggle" role="switch" aria-label="游戏小窗"></button></div>' +
+    '<div class="popLine"><span>位置</span><div id="popCorner" role="group" aria-label="小窗位置">' +
+    ['左上角','右上角','右下角','左下角'].map((name,i) =>
+      '<button type="button" title="' + name + '" aria-label="' + name + '"><i class="place p' + i + '"></i></button>').join('') +
+    '</div></div><div class="popLine"><span>大小</span><div id="popSize" role="group" aria-label="小窗大小">' +
+    ['小','标准','大'].map(name => '<button type="button">' + name + '</button>').join('') + '</div></div>' +
+    '<div id="popState"><div id="popWhy" role="status"></div>' +
+    '<button type="button" id="popEnable" hidden>＋ 启用当前 UP 主</button><small id="popScope" hidden>同时启用该作者的进度、暂停和降音联动</small></div>' +
+    '<div id="popNote" role="status" hidden></div>' +
+    '<button type="button" id="popNative" hidden>' + icon('overlay') + '使用 B 站原生小窗' + icon('arrow') + '</button>' +
+    '<div class="popFoot"><button type="button" id="popManage">配置 UP 主</button>' +
+    '<button type="button" id="popStop" hidden>退出模拟</button></div></aside>' +
     '<section id="guides" role="dialog" aria-label="原神攻略遥控器" hidden>' +
     '<header id="head">' +
     btn('back', '返回', 'back') +
     '<strong class="trim">原神攻略遥控器</strong><button id="completed" type="button">' +
     icon('archive') +
     '已完成<b></b></button><button id="finishGroup" type="button" hidden></button>' +
+    btn('tinyMini', '小窗设置', 'overlay') +
     btn('save', '保存当前定位点', 'save') +
     btn('settings', '插件设置与更新', 'settings') +
     btn('close', '收起', 'close') +
@@ -109,8 +124,13 @@
     '<div class="prefRow" id="keyRow"><div id="keySummary"></div><button class="prefAction" id="editKeys">按键设置</button></div>' +
     '<div class="prefRow"><div><b id="privilege"></b><small id="privilegeNote"></small></div>' +
     '<button id="grant" class="prefAction">申请权限</button></div></div>' +
-    '<div class="prefBlock"><div class="prefRow"><div><b>调试模式 · 模拟单屏</b><small id="simulationHint"></small></div>' +
+    '<div class="prefBlock"><div class="prefRow"><div><b>独立小窗菜单</b><small>关闭后恢复旧版，改在攻略书签中调整小窗</small></div>' +
+    '<button type="button" role="switch" aria-label="独立小窗菜单" id="separateMini"></button></div>' +
+    '<div class="prefRow"><div><b>调试模式 · 模拟单屏</b><small id="simulationHint"></small></div>' +
     '<button type="button" role="switch" aria-label="调试模式 · 模拟单屏" aria-describedby="simulationHint" id="simulateSingle"></button></div></div>' +
+    '<div id="linkOptions" class="prefBlock" hidden><div class="prefRow"><div><b>登录启动并常驻检测</b><small>从网页或 EXE 打开 B 站时提醒重连。关闭后随 B 站退出。</small></div>' +
+    '<button type="button" role="switch" id="resident" aria-label="登录启动并常驻检测"></button></div>' +
+    '<div class="prefRow"><div><b>启动入口</b><small>自动修复个人快捷方式，公共入口需授权</small></div><button class="prefAction" id="repair">检查修复</button></div></div>' +
     '<div class="prefBlock"><div class="prefRow"><div><b id="installState"></b><small id="installNote"></small></div>' +
     '<button id="setup" class="prefAction"></button></div></div>' +
     '<p>连接仅限本机。其他本机程序可能访问已登录页面。完全退出 B 站可关闭端口。</p></div><div id="roster" hidden></div></div>' +
@@ -124,6 +144,7 @@
     '<select id="miniCorner" aria-label="小窗位置" title="小窗位置"><option>左上角</option><option>右上角</option><option>右下角</option><option>左下角</option></select>' +
     '<select id="miniSize" aria-label="小窗大小" title="小窗大小"><option>小</option><option>标准</option><option>大</option></select>' +
     '<button type="button" id="stopSimulation" hidden title="退出模拟，恢复自动识别屏幕">退出模拟</button></div>' +
+    '<div id="miniInfo" hidden><span role="status"></span><button type="button" id="miniCreator">配置 UP 主</button><button id="nativeMini" type="button" hidden title="改用 B 站自带的小窗模式（S）">B 站小窗</button></div>' +
     '<div id="soundLine" role="status" aria-live="polite" hidden></div>' +
     '<div id="now" hidden><div class="line"><span class="here">当前</span><span id="current" class="trim"></span><span id="activeDone" hidden>已完成</span><span id="time"></span></div><div id="partLine" class="line"><span id="number" class="tag"></span><span id="part" class="trim"></span></div><div class="track"><i class="fill"></i></div></div>' +
     '<div id="tools"><div class="search">' +
@@ -140,7 +161,8 @@
     '保存</button></div></div>' +
     '<span id="msg" role="status"></span></section>';
   const el = (s) => root.querySelector(s),
-    panel = el('section'),
+    panel = el('#guides'),
+    pop = el('#miniMenu'),
     list = el('#list'),
     input = el('#query'),
     live = el('#live');
@@ -178,11 +200,12 @@
     host.classList.toggle('hasUpdate', !!state.latest);
     el('#automatic').setAttribute('aria-checked', String(!!state.automatic));
     el('#useKeys').setAttribute('aria-checked', String(!!state.hotkeys));
+    el('#separateMini').setAttribute('aria-checked', String(!!state.separateMini));
     const testing = !!state.simulateSingle;
     host.classList.toggle('simulating', testing);
     el('#simulateSingle').setAttribute('aria-checked', String(testing));
     el('#simulationHint').textContent = testing
-      ? '模拟中 · 请勿最小化播放窗口。切回游戏即可测试，退出模拟后还原小窗设置。'
+      ? '模拟中 · 仅显示已启用 UP 主的视频。请勿最小化播放窗口，切回游戏测试。'
       : '多屏下临时测试游戏小窗，保留 Windows 显示设置。';
     el('#keyMode').textContent = state.keyMode || '标准键盘';
     const names = bindingNames();
@@ -199,12 +222,15 @@
     el('#grant').textContent = state.elevated ? '已授权' : '申请权限';
     el('#privilege').textContent = state.elevatedHost ? '高权限连接' : state.elevated ? '管理员热键' : '普通权限';
     el('#privilegeNote').textContent = state.elevatedHost ? '遥控器已使用管理员权限，可从托盘关闭连接' :
-      state.elevated ? '仅热键进程使用管理员权限' : '仅在热键无响应时申请管理员权限';
+      state.elevated ? '仅热键进程使用管理员权限' : '点申请后由 Windows 授权，仅用于游戏热键';
     el('#installState').textContent = state.installed ? '已随 B 站启动' : '随 B 站启动';
     el('#installNote').textContent = state.installed ? '卸载会还原快捷方式，保留攻略记录' : '备份并联动现有的 B 站快捷方式';
     el('#setup').textContent = state.installed ? '卸载插件' : '启用联动';
     el('#setup').classList.toggle('danger', !!state.installed);
     el('#setup').disabled = !!state.installing;
+    el('#linkOptions').hidden = !state.canRepair;
+    el('#resident').setAttribute('aria-checked', String(!!state.resident));
+    el('#repair').disabled = !!state.installing;
   }
   function showPreferences(show) {
     manager.close();
@@ -223,9 +249,13 @@
   }
   el('#settings').onclick = () => showPreferences(true);
   for (const [id, action] of Object.entries({
-    checkUpdate: 'check', automatic: 'auto', useKeys: 'keys', editKeys: 'editKeys', download: 'release', quark: 'quark', grant: 'admin',
+    repair: 'repair', resident: 'resident', checkUpdate: 'check', automatic: 'auto', useKeys: 'keys', editKeys: 'editKeys', download: 'release', quark: 'quark',
     autoInstall: 'autoInstall', updateNow: 'updateNow',
   })) el('#' + id).onclick = () => queue('setting', action);
+  el('#grant').onclick = (event) => {
+    if (event.isTrusted) queue('setting', 'admin');
+  };
+  el('#separateMini').onclick = () => queue('setting', prefs?.separateMini ? 'miniLegacy' : 'miniSeparate');
   el('#simulateSingle').onclick = () => queue('setting', prefs?.simulateSingle ? 'simulateSingleOff' : 'simulateSingleOn');
   el('#stopSimulation').onclick = () => queue('setting', 'simulateSingleOff');
   el('#setup').onclick = () => queue('setting', prefs?.installed ? 'uninstall' : 'install');
@@ -252,31 +282,104 @@
   const video = () =>
     document.querySelector('.bpx-player-video-wrap video') || document.querySelector('video');
   let miniSettings = null;
+  let blockedCreator = false;
+  function miniStatus() {
+    const info = el('#miniInfo'), mini = el('#mini');
+    info.hidden = !miniSettings || !!prefs?.separateMini;
+    blockedCreator = false;
+    if (!miniSettings) return;
+    const owner = manager.currentCreator(), v = video();
+    blockedCreator = !!owner && !supported(owner.uid);
+    const noGame = prefs?.permissions?.running?.length === 0;
+    const why = !miniSettings.enabled ? '小窗已关闭，点上方「开启小窗」'
+      : blockedCreator ? '小窗未显示 · 未启用 UP 主「' + (owner.name || owner.uid) + '」'
+      : v?.ended ? '视频已结束，重播或切换分 P 后再试'
+      : !now ? '等待正片就绪，请确认已加载视频'
+      : noGame ? '未检测到已启用的游戏，请检查游戏名单并启动游戏'
+      : '收起面板并切回已启用的游戏，播放窗口不要最小化';
+    if (prefs?.separateMini) {
+      const frameMissing = miniSettings.enabled && !blockedCreator && now && !v?.ended && !noGame && !viewport(true);
+      const waiting = miniSettings.enabled && (blockedCreator || !now || v?.ended || noGame || frameMissing);
+      const status = !miniSettings.enabled ? 'off' : waiting ? 'wait' : 'ready';
+      const text = !miniSettings.enabled ? '已关闭，打开上方开关即可启用'
+        : blockedCreator ? '未启用 UP 主「' + (owner.name || owner.uid) + '」'
+        : frameMissing ? '未获取完整画面，请还原播放窗口'
+        : status === 'ready' ? '切回游戏显示小窗，悬停可打开 B 站' : why;
+      const reason = el('#popWhy');
+      if (reason.textContent !== text) reason.textContent = text;
+      mini.dataset.status = pop.dataset.status = status;
+      if (pop.dataset.owner !== (owner?.uid || '')) {
+        pop.dataset.owner = owner?.uid || '';
+        el('#popNote').hidden = true;
+      }
+      el('#popEnable').hidden = el('#popScope').hidden = !blockedCreator || !miniSettings.enabled;
+      setTip(mini, (prefs.simulateSingle ? '模拟单屏 · ' : '') +
+        (blockedCreator && miniSettings.enabled ? '当前 UP 主未启用' : waiting ? '等待游戏或视频就绪' :
+          miniSettings.enabled ? '游戏小窗已就绪' : '游戏小窗已关') + ' · 小窗设置');
+      return;
+    }
+    const line = el('#miniInfo span');
+    if (line.textContent !== why) line.textContent = why;
+    const warn = miniSettings.enabled && blockedCreator;
+    info.classList.toggle('warning', warn);
+    mini.classList.toggle('blocked', warn);
+    const tip = warn ? '当前 UP 主未启用 · 点击查看' : nativeButton ? '游戏小窗 / B 站小窗'
+      : !miniSettings.enabled ? '开启游戏小窗' : !now || v?.ended || noGame ? why : '游戏小窗已开 · 请勿最小化 B 站';
+    setTip(mini, (prefs?.simulateSingle ? '模拟单屏 · ' : '') + tip);
+  }
+  el('#popManage').onclick = el('#miniCreator').onclick = () => {
+    if (panel.hidden) live.click();
+    showPreferences(true);
+    manager.configureCreator();
+  };
   function setMini(second, settings) {
     miniSettings = second ? null : settings || { enabled: true, corner: 1, size: 1 };
     host.classList.toggle('single', !!miniSettings);
     el('#main').hidden = el('#second').hidden = !!miniSettings;
     el('#compact').hidden = !!miniSettings;
-    el('#mini').hidden = el('#miniTools').hidden = !miniSettings;
+    const separate = !!(miniSettings && prefs?.separateMini);
+    const mini = el('#mini');
+    host.classList.toggle('separate', separate);
+    mini.hidden = !miniSettings;
+    el('#miniTools').hidden = !miniSettings || separate;
+    el('#tinyMini').hidden = !separate;
+    if (separate) {
+      mini.classList.remove('blocked');
+      mini.removeAttribute('aria-pressed');
+      mini.setAttribute('aria-haspopup','dialog');
+      mini.setAttribute('aria-controls','miniMenu');
+      mini.setAttribute('aria-expanded',String(!pop.hidden));
+      el('#popToggle').setAttribute('aria-checked', String(miniSettings.enabled));
+      for (const [group,key] of [['popCorner','corner'],['popSize','size']]) {
+        el('#' + group).querySelectorAll('button').forEach((button, index) => {
+          button.setAttribute('aria-pressed', String(miniSettings[key] === index));
+        });
+      }
+      el('#popStop').hidden = !prefs.simulateSingle;
+    } else {
+      closeMini();
+      delete mini.dataset.status;
+      for (const att of ['aria-haspopup','aria-controls','aria-expanded']) mini.removeAttribute(att);
+    }
     el('#stopSimulation').hidden = !miniSettings || !prefs?.simulateSingle;
-    if (!miniSettings) return;
+    miniStatus();
+    if (!miniSettings || separate) return;
     const title = (prefs?.simulateSingle ? '模拟单屏 · ' : '') +
-      (miniSettings.enabled ? '游戏小窗已开 · 请勿最小化 B 站' : '在游戏中悬浮显示攻略');
+      (miniSettings.enabled ? '点击关闭游戏小窗' : '在游戏中悬浮显示攻略');
     for (const node of [el('#mini'), el('#miniToggle')])
       node.setAttribute('aria-pressed', String(miniSettings.enabled));
-    setTip(el('#mini'), title);
     const keys = bindingNames();
     const enabled = prefs?.hotkeys !== false;
     setTip(el('#miniToggle'), title + (enabled ? ' · ' + keys[3] + ' 临时隐藏或显示 · ' + keys[4] + ' 换角' : ''));
     setTip(el('#miniCorner'), '小窗位置' + (enabled ? ' · ' + keys[4] + ' 换角' : ''));
-    el('#miniToggle span').textContent = miniSettings.enabled ? '小窗已开' : '开启小窗';
+    el('#miniToggle span').textContent = miniSettings.enabled ? '游戏小窗' : '开启小窗';
     el('#miniCorner').selectedIndex = miniSettings.corner;
     el('#miniSize').selectedIndex = miniSettings.size;
   }
   // Normalized player coordinates exclude the title bar, comments and letterboxing.
-  function viewport() {
+  function viewport(checkFrame = false) {
     const v = video();
-    if (!miniSettings?.enabled || !panel.hidden || !now || !v?.videoWidth || !v.videoHeight || v.ended) return null;
+    if (!miniSettings?.enabled || (!checkFrame && (!panel.hidden || !pop.hidden)) || !now || !v?.videoWidth || !v.videoHeight || v.ended) return null;
     const rect = v.getBoundingClientRect();
     if (rect.width < 32 || rect.height < 18 || !innerWidth || !innerHeight) return null;
     let { x, y, width, height } = rect;
@@ -391,6 +494,9 @@
       .replace(/[·\s，、\-_\/（）()]/g, '');
   const notify = (text, ms = 2100, undo = '') => {
     clearTimeout(notifyTimer);
+    const note = el('#popNote');
+    note.hidden = pop.hidden || !text;
+    if (!note.hidden) note.textContent = text;
     el('#msg').classList.toggle('canUndo', !!undo);
     el('#msg').textContent = panel.hidden ? '' : text;
     if (undo && !panel.hidden) {
@@ -406,6 +512,7 @@
     }
     el('#save').innerHTML = icon(text.startsWith('已保存定位点') ? 'check' : 'save');
     notifyTimer = setTimeout(() => {
+      note.hidden = true;
       el('#msg').textContent = '';
       el('#save').innerHTML = icon('save');
     }, ms);
@@ -1252,8 +1359,19 @@
     touch = Date.now();
     host.classList.remove('hiddenbar');
   };
+  function closeMini() {
+    if (pop.hidden) return;
+    pop.hidden = true;
+    el('#popNote').hidden = true;
+    el('#mini').setAttribute('aria-expanded', 'false');
+    syncDrag();
+    poke();
+  }
   function dismiss() {
+    closeMini();
+    if (panel.hidden) return;
     panel.hidden = true;
+    syncDrag();
     if (!preferences.hidden) showPreferences(false);
     live.setAttribute('aria-expanded', 'false');
     editing = '';
@@ -1275,6 +1393,13 @@
     poke();
   }
   function position() {
+    if (!pop.hidden) {
+      const trigger = el('#mini'), anchor = (trigger.offsetWidth ? trigger : live).getBoundingClientRect();
+      const top = Math.max(6, Math.round(anchor.bottom + 9));
+      pop.style.top = top + 'px';
+      pop.style.maxHeight = Math.max(100, innerHeight - top - 10) + 'px';
+      pop.style.right = Math.max(10, Math.min(innerWidth - pop.offsetWidth - 10, Math.round(innerWidth - anchor.right))) + 'px';
+    }
     if (panel.hidden) return;
     const bar = el('#bar').getBoundingClientRect();
     panel.style.top = Math.round(Math.max(0, bar.bottom + 10)) + 'px';
@@ -1283,12 +1408,14 @@
       'px';
   }
   live.onclick = () => {
+    closeMini();
     if (!panel.hidden) {
       dismiss();
       return;
     }
     poke();
     panel.hidden = false;
+    syncDrag();
     live.setAttribute('aria-expanded', 'true');
     dirty = true;
     draw();
@@ -1316,16 +1443,98 @@
     dismiss();
   };
   const changeMini = id => queue('overlay', id, prefs?.simulateSingle ? { key: 'simulation' } : {});
-  el('#mini').onclick = el('#miniToggle').onclick = () => {
+  el('#popToggle').onclick = () => el('#miniToggle').click();
+  el('#popStop').onclick = () => el('#stopSimulation').click();
+  el('#popNative').onclick = () => el('#nativeMini').click();
+  el('#popEnable').onclick = () => {
+    const owner = manager.currentCreator();
+    if (!owner || owner.uid !== pop.dataset.owner || supported(owner.uid) || !miniSettings?.enabled) {
+      miniStatus();
+      return notify('视频已变化，请核对当前 UP 主');
+    }
+    queue('support', 'addCreator', { key: owner.uid, label: owner.name });
+  };
+  for (const [id,key] of [['popCorner','corner'],['popSize','size']])
+    el('#' + id).querySelectorAll('button').forEach((b,i) => { b.onclick = () => changeMini(key + i); });
+  el('#tinyMini').onclick = el('#mini').onclick = () => {
+    miniStatus();
+    if (miniSettings && prefs?.separateMini) {
+      if (!pop.hidden) return closeMini();
+      if (!panel.hidden) dismiss();
+      pop.hidden = false;
+      el('#mini').setAttribute('aria-expanded','true');
+      poke();
+      syncDrag();
+      position();
+      pop.scrollTop = 0;
+      el('#popToggle').focus({preventScroll:true});
+      return;
+    }
+    if (nativeButton || (miniSettings?.enabled && blockedCreator)) {
+      if (panel.hidden) live.click();
+      else if (!preferences.hidden) showPreferences(false);
+      else dismiss();
+    } else el('#miniToggle').click();
+  };
+  el('#miniToggle').onclick = () => {
     if (miniSettings) changeMini(miniSettings.enabled ? 'off' : 'on');
   };
   el('#miniCorner').onchange = (e) => changeMini('corner' + e.target.selectedIndex);
   el('#miniSize').onchange = (e) => changeMini('size' + e.target.selectedIndex);
   el('#save').onclick = () => queue('save');
+  // Electron consumes pointer events in its native drag region. Release only
+  // the title bar while the panel is open, restoring existing inline rules.
+  let dragArea = null, nativeButton = null;
+  const overrides = new Map();
+  function override(node, property, value) {
+    if (!node) return;
+    const css = node.style;
+    if (value) {
+      overrides.set(node, [css.getPropertyValue(property), css.getPropertyPriority(property), value]);
+      css.setProperty(property, value, 'important');
+    } else {
+      const original = overrides.get(node);
+      if (original && css.getPropertyValue(property) === original[2]) css.setProperty(property, original[0], original[1]);
+      overrides.delete(node);
+    }
+  }
+  function syncDrag() {
+    const next = (panel.hidden && pop.hidden) || disposed || !host.isConnected ? null :
+      document.querySelector(home ? '.app_header .app_header--dragbar' : '.app_player--header');
+    if (next === dragArea) return;
+    override(dragArea, '-webkit-app-region', null);
+    dragArea = next;
+    override(dragArea, '-webkit-app-region', 'no-drag');
+  }
+  function findNative() {
+    const button = document.querySelector('.app_player--header-right .app_player--header-icon[title^="小窗模式"]');
+    return button?.querySelector('svg.icon-mini') ? button : null;
+  }
+  function mergeNative(button) {
+    if (button === nativeButton) return;
+    override(nativeButton, 'display', null);
+    nativeButton = button;
+    override(nativeButton, 'display', 'none');
+    el('#popNative').hidden = el('#nativeMini').hidden = !button;
+  }
+  el('#nativeMini').onclick = () => {
+    if (!nativeButton || findNative() !== nativeButton) return layout();
+    const original = nativeButton;
+    dismiss();
+    mergeNative(null);
+    original.click();
+  };
   const outside = (e) => {
-    if (!panel.hidden && !e.composedPath().includes(host)) dismiss();
+    if ((!panel.hidden || !pop.hidden) && !e.composedPath().includes(host)) dismiss();
   };
   const escape = (e) => {
+    if (!pop.hidden && e.key === 'Escape') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      closeMini();
+      (el('#mini').offsetWidth ? el('#mini') : live).focus({preventScroll:true});
+      return;
+    }
     if (panel.hidden) return;
     const ours = e.composedPath().includes(host);
     if (e.key === 'Escape') {
@@ -1391,12 +1600,15 @@
   }
   function layout() {
     if (disposed) return;
-    if (home) return layoutHome();
+    if (home) { layoutHome(); syncDrag(); return; }
     const full = document.fullscreenElement;
     const right = document.querySelector('.app_player--header-right');
     const dest = full || right;
     if (!dest) {
+      closeMini();
+      mergeNative(null);
       host.remove();
+      syncDrag();
       return;
     }
     if (host.parentElement !== dest || (!full && dest.firstElementChild !== host)) {
@@ -1405,6 +1617,12 @@
     }
     host.classList.toggle('full', !!full);
     host.classList.toggle('dark', document.documentElement.classList.contains('bili_dark'));
+    syncDrag();
+    const native = !full && miniSettings && innerWidth >= 340 && innerHeight >= 260 ? findNative() : null;
+    if (native !== nativeButton) {
+      mergeNative(native);
+      miniStatus();
+    }
     const left = right?.parentElement?.querySelector('.app_player--header-left');
     const gap = full
       ? 1000
@@ -1412,11 +1630,13 @@
     const small = !full && gap < (sound?.visible ? 207 : 164) - (miniSettings ? 42 : 0);
     host.classList.toggle('shortAudio', !full && gap < (el("#accessChip").hidden ? 280 : 355));
     host.classList.toggle('compact', small);
+    host.classList.toggle('tinyMini', !!prefs?.separateMini && !!miniSettings && gap < 70);
     host.hidden = innerWidth < 340 || innerHeight < 260 || gap < 32;
+    if (host.hidden) { closeMini(); mergeNative(null); }
     if (host.hidden && !panel.hidden) dismiss();
     host.classList.toggle(
       'hiddenbar',
-      !!full && panel.hidden && !host.matches(':hover') && Date.now() - touch > 2600,
+      !!full && panel.hidden && pop.hidden && !host.matches(':hover') && Date.now() - touch > 2600,
     );
     position();
   }
@@ -1425,6 +1645,7 @@
     layout();
   };
   const blur = () => {
+    closeMini();
     if (root.activeElement) root.activeElement.blur();
     const testingSettings = prefs?.simulateSingle && !manager.visible();
     if (miniSettings?.enabled && !panel.hidden && !editing && (preferences.hidden || testingSettings)) dismiss();
@@ -1447,6 +1668,8 @@
     },
     remove() {
       disposed = true;
+      syncDrag();
+      mergeNative(null);
       window.removeEventListener('blur', blur);
       clearInterval(timer);
       clearTimeout(notifyTimer);
@@ -1463,6 +1686,7 @@
       seen = Date.now();
       layout();
       now = home ? null : read();
+      if (!home) miniStatus();
       const own = supported(now?.owner);
       live.classList.toggle('tracking', own);
       live.dataset.tip = own ? '原神攻略遥控器 · P' + now.p + ' · ' + clock(now.sec) : '原神攻略遥控器';
@@ -1483,12 +1707,13 @@
       draw();
       return {
         now,
+        blockedCreator: !home && blockedCreator,
         viewport: home || probe ? null : viewport(),
         ended: !home && !!video()?.ended,
         seeking: !home && !!video()?.seeking,
         action: probe ? null : commands.shift(),
         routes: probe ? null : getRoutes(),
-        showing: !panel.hidden,
+        showing: !panel.hidden || !pop.hidden,
         full: !!document.fullscreenElement,
       };
     },

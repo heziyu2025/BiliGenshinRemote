@@ -20,11 +20,15 @@ internal sealed class UpdatePreferences
     public bool failed { get; set; }
     public bool viaMirror { get; set; }
     public bool hotkeys { get; set; } = true;
+    public bool legacyMini { get; set; }
 }
 
 internal sealed class PluginSettings
 {
+    public bool resident { get; set; }
+    public bool canRepair { get; set; }
     public bool simulateSingle { get; set; }
+    public bool separateMini { get; set; }
     public string keyMode { get; set; }
     public string[] keyNames { get; set; }
     public object permissions { get; set; }

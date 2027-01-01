@@ -15,6 +15,7 @@ partial class Remote
     IconButton screenOne, overlayButton;
     GuideOverlay overlay;
     bool hiddenInGame, toggleRegistered, moveRegistered, minimizedHint;
+    DateTime nextOverlayHint;
     IntPtr overlaySource;
     string overlayTitle;
     int lastDiscovery;
@@ -69,7 +70,8 @@ partial class Remote
         items.Add(corner);
         items.Add(new ToolStripSeparator());
         items.Add(new ToolStripMenuItem(keyNames[3] + "  显示 / 隐藏    " + keyNames[4] + "  换角") { Enabled = false });
-        items.Add(new ToolStripMenuItem(guide.Online ? "播放攻略视频，保持播放窗口未最小化" : "请连接 B 站并打开攻略视频") { Enabled = false });
+        items.Add("配置游戏与 UP 主", null, (s, e) => OpenSupport());
+        items.Add(new ToolStripMenuItem(guide.BlockedCreator && guide.Online ? "小窗未显示 · 当前 UP 主未启用" : guide.Online ? "播放攻略视频，保持播放窗口未最小化" : "请连接 B 站并打开攻略视频") { Enabled = false });
     }
 
     void RefreshScreenTools()
@@ -117,7 +119,10 @@ partial class Remote
             !guide.Overlay.Current.enabled || !guide.Overlay.SingleScreen)
             return;
         if (id == OverlayToggle && toggleRegistered)
+        {
             hiddenInGame = !hiddenInGame;
+            if (hiddenInGame) Say("小窗已临时隐藏，按 " + keyNames[3] + " 重新显示。");
+        }
         else if (id == OverlayMove && moveRegistered)
             guide.Request("overlay", "move");
         RefreshOverlay();
@@ -137,7 +142,23 @@ partial class Remote
         HidePreview();
         hiddenInGame = false;
         minimizedHint = false;
+        overlayProblem = null;
         overlaySource = IntPtr.Zero;
+    }
+
+    string overlayProblem;
+    int problemFrames;
+    // Skip transient geometry changes during a seek, resize or window switch.
+    void ReportOverlayProblem(string problem)
+    {
+        if (problem != overlayProblem)
+        {
+            overlayProblem = problem;
+            problemFrames = 0;
+        }
+        if (problem == null || ++problemFrames != 5 || DateTime.UtcNow < nextOverlayHint) return;
+        nextOverlayHint = DateTime.UtcNow.AddSeconds(30);
+        Say("小窗未显示 · " + problem);
     }
 
     void RefreshOverlay()
@@ -159,6 +180,10 @@ partial class Remote
         {
             HidePreview();
             overlaySource = IntPtr.Zero;
+            ReportOverlayProblem(guide.BlockedCreator ? "当前 UP 主未启用，请点播放页黄色小窗图标查看。" :
+                guide.OpenGuide == null || guide.Ended ? null :
+                guide.PlaybackPanelOpen ? "请收起播放页书签后切回游戏。" :
+                "未取得视频画面，请还原播放窗口，确保画面完整可见。");
             return;
         }
 
@@ -174,6 +199,7 @@ partial class Remote
             if (overlaySource == IntPtr.Zero || !Player.IsBili(overlaySource) || !Native.IsWindowVisible(overlaySource))
             {
                 HidePreview();
+                ReportOverlayProblem("未找到唯一的 B 站播放窗口，请保留一个可见的播放窗口。");
                 return;
             }
             if (Native.IsIconic(overlaySource))
@@ -196,11 +222,17 @@ partial class Remote
 
             var area = Rectangle.Intersect(Screen.FromHandle(lastFg).WorkingArea, GuideOverlay.ClientArea(lastFg));
             if (overlay == null)
-                overlay = new GuideOverlay();
+                overlay = new GuideOverlay(Say);
             if (overlay.Display(overlaySource, video, area, settings, scale, toggleRegistered, KeysAvailable && enabledMenu.Checked, keyNames[0], keyNames[3]))
+            {
+                overlayProblem = null;
                 guide.DisplayedGuide = video.Guide.Id;
+            }
             else
+            {
                 HidePreview();
+                ReportOverlayProblem("无法生成窗口预览。请还原播放窗口，将游戏切换到无边框或窗口模式。");
+            }
         }
         catch (Exception ex)
         {

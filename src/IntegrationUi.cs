@@ -15,7 +15,7 @@ partial class Remote
     bool settingsBusy, triggeredCheck, linked;
     int lastUserCheck = -60000;
     DateTime nextCheck;
-    const string SetupDetail = "把遥控器安装到 Program Files，备份并联动现有的 B 站桌面、开始菜单和本账户的任务栏快捷方式，保留原图标。公共快捷方式对其他未启用的账户仍普通启动。此操作需要一次 Windows 授权。";
+    const string SetupDetail = "把遥控器安装到 Program Files，备份并联动 B 站桌面、开始菜单和本账户的任务栏快捷方式，保留原图标。运行时会自动修复个人标准入口（含编号副本）。公共快捷方式对其他未启用的账户仍普通启动。此操作需要一次 Windows 授权。";
     const string ConnectDetail = "只在本机开启 B 站临时调试端口，将攻略列表送到 B 站主窗口和播放页，读取进度和字幕。其他本机程序也可能接触已登录的页面。可在托盘关闭连接，完全退出 B 站才会关闭端口。";
     const string UpdateDetail = "联动版默认每天检查并自动安装新版，游戏中延后，下次启动生效。可能需要 Windows 授权。GitHub 失败时尝试第三方 GH-Proxy 或 ghproxy.net，安装前核对 SHA-256。可在插件设置中关闭。";
 
@@ -95,6 +95,10 @@ partial class Remote
         installItem = new ToolStripMenuItem("下载并安装", null, (s, e) => InstallUpdate(true));
         setupItem = new ToolStripMenuItem("启用 B 站插件", null, (s, e) => ChangeInstallation());
         var settings = new ToolStripMenuItem("插件设置  ·  v" + ClientShortcuts.Version);
+        reconnectItem = new ToolStripMenuItem("重开 B 站并连接书签", null, (s, e) => RequestReconnect()) { Visible = false };
+        menu.Items.Insert(0, reconnectItem);
+        repairItem = new ToolStripMenuItem("检查并修复 B 站快捷方式", null, (s, e) => RepairLinks(true));
+        settings.DropDownItems.Add(repairItem);
         settings.DropDownItems.Add("游戏与 UP 主", null, (s, e) => OpenSupport());
         settings.DropDownItems.Add(checkItem);
         settings.DropDownItems.Add(installItem);
@@ -116,6 +120,7 @@ partial class Remote
                 NameText, MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.OK));
         updates = new ReleaseUpdates(Path.Combine(Guide.Folder, "updates.json"));
         linked = ClientShortcuts.IsInstalled;
+        autoRepair = linked && ClientShortcuts.Current && !Admin && guide.PersistentConnection;
         canUpdate = linked && ReleaseInstaller.InstalledMatches();
         enabledMenu.Checked = !PanelOnly && updates.Settings.hotkeys;
         if (enabledMenu.Checked && keyboard.Compact && shortcuts.Value.mode == 0)
@@ -133,6 +138,7 @@ partial class Remote
     {
         if (Worker || updates == null || quitting) return;
         var state = new PluginSettings {
+            resident = startup.Checked, canRepair = autoRepair, separateMini = !updates.Settings.legacyMini,
             permissions = permissions?.Panel(), simulateSingle = guide.Overlay.Simulating,
             version = updates.Current, update = updates.Busy ? updates.Status : installStatus ?? updates.Status,
             latest = readyVersion == null ? updates.NewVersion : null,
@@ -151,6 +157,8 @@ partial class Remote
         checkItem.Enabled = !state.checking && !installing && readyVersion == null;
         checkItem.Text = readyVersion != null ? installStatus : state.checking ? "正在检查更新…" :
             state.latest == null ? "检查更新" : "发现新版 v" + state.latest;
+        repairItem.Visible = autoRepair;
+        repairItem.Enabled = !installing;
         setupItem.Enabled = !installing;
         setupItem.Text = linked ? "卸载插件并还原快捷方式" : "启用 B 站启动联动";
     }
@@ -319,20 +327,29 @@ partial class Remote
         if (quitting || settingsBusy || !guide.IntegrationEnabled) return;
         switch (id)
         {
+            case "repair": RepairLinks(true); break;
+            case "resident":
+                if (autoRepair && MessageBox.Show(startup.Checked ?
+                    "关闭登录启动和常驻检测？以后完全退出 B 站时遥控器也会退出。" :
+                    "允许当前账户登录 Windows 时启动遥控器并保留在托盘？\n\n从网页或原版 EXE 启动 B 站时可提示重新连接。不会自动关闭 B 站。可在插件设置中关闭。",
+                    NameText, MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.OK)
+                    ChangeStartup();
+                break;
             case "auto": ChangeAutomatic(); break;
             case "autoInstall": ChangeAutoInstall(); break;
             case "updateNow": InstallUpdate(true); break;
             case "check": CheckForUpdates(true); break;
+            case "miniSeparate":
+            case "miniLegacy":
+                updates.Settings.legacyMini = id == "miniLegacy";
+                if (!updates.Save()) Say("小窗菜单偏好仅本次有效，未能保存设置。");
+                RefreshPlugin();
+                break;
             case "simulateSingleOn": SetSingleSimulation(true); break;
             case "simulateSingleOff": SetSingleSimulation(false); break;
             case "editKeys": EditHotkeys(); break;
             case "keys": enabledMenu.Checked = !enabledMenu.Checked; break;
-            case "admin":
-                if (!AdminKeys && !requesting &&
-                    MessageBox.Show("只为游戏热键申请管理员权限？内嵌书签和 B 站仍以普通权限运行。",
-                        NameText, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
-                    StartKeys();
-                break;
+            case "admin": StartKeys(); break;
             case "release": OpenRelease(false, confirm: true); break;
             case "quark": OpenRelease(true, confirm: true); break;
             case "install": if (!linked) ChangeInstallation(); break;
@@ -370,6 +387,125 @@ partial class Remote
             }
         }
         finally { settingsBusy = false; }
+    }
+
+    ToolStripMenuItem reconnectItem, repairItem;
+    bool autoRepair, warnedRepair, warnedShared;
+    int missingChecks;
+    DateTime reconnectUntil, nextRepair;
+
+    void RepairLinks(bool manual)
+    {
+        if (!autoRepair || !guide.IntegrationEnabled || !ClientShortcuts.IsInstalled ||
+            quitting || installing || settingsBusy || !File.Exists(ClientShortcuts.Client)) return;
+        settingsBusy = true;
+        try
+        {
+            int count = ClientShortcuts.RepairPersonal();
+            bool shared = ClientShortcuts.NeedsSharedRepair();
+            repairItem.Text = shared ? "修复公共快捷方式（需授权）" : "检查并修复 B 站快捷方式";
+            if (manual && shared)
+            {
+                if (MessageBox.Show("公共桌面或开始菜单有未联动的 B 站入口。要备份并修复吗？需要 Windows 授权。",
+                    NameText, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+                int result = ClientShortcuts.Configure(false);
+                if (result != 0) { Say(SetupMessage(result)); return; }
+                repairItem.Text = "检查并修复 B 站快捷方式";
+                Say("已修复 B 站启动入口，下次启动生效。");
+            }
+            else if (shared && !warnedShared)
+                Say("公共入口未联动，请右键托盘 → 插件设置 → 修复公共快捷方式。");
+            else if (count > 0)
+                Say("已备份并修复 " + count + " 个 B 站入口，下次启动生效。");
+            else if (manual) Say("未发现需要修复的标准 B 站快捷方式。");
+            warnedShared = shared;
+            warnedRepair = false;
+        }
+        catch (Exception ex)
+        {
+            if (manual || !warnedRepair)
+            {
+                Log("快捷方式检查失败 " + ex.GetType().Name);
+                Say("入口修复未完成，请检查备份和快捷方式权限，或从托盘打开 B 站。");
+            }
+            warnedRepair = true;
+        }
+        finally { settingsBusy = false; }
+    }
+
+    // Never close a client in response to a page event, a timer, or a shortcut.
+    // Only a local user confirmation can request a normal close. No force kill.
+    void RequestReconnect()
+    {
+        if (quitting || settingsBusy || installing || !guide.IntegrationEnabled) return;
+        if (reconnectUntil != default(DateTime))
+        {
+            reconnectUntil = default(DateTime);
+            reconnectItem.Text = "重开 B 站并连接书签";
+            Say("已取消自动重开。");
+            return;
+        }
+        if (PageLink.Available() || !ClientRunning()) { StartClient(); return; }
+        settingsBusy = true;
+        try
+        {
+            if (MessageBox.Show("B 站已运行，但启动时没有开启书签连接。要请求正常关闭并重新打开吗？\n\n当前播放可能中断。若 B 站只缩到托盘，请在两分钟内从 B 站托盘选择「退出」，遥控器会自动重开。可在遥控器托盘取消。",
+                NameText, MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
+            if (quitting || !guide.IntegrationEnabled || PageLink.Available()) return;
+            reconnectUntil = DateTime.UtcNow.AddMinutes(2);
+            reconnectItem.Text = "等待 B 站退出 · 取消重开";
+            reconnectItem.Visible = true;
+            var clients = Process.GetProcessesByName("哔哩哔哩");
+            try
+            {
+                int session;
+                using (var self = Process.GetCurrentProcess()) session = self.SessionId;
+                foreach (var process in clients)
+                {
+                    if (process.SessionId != session || process.MainWindowHandle == IntPtr.Zero ||
+                        !ClientShortcuts.Same(process.MainModule.FileName, ClientShortcuts.Client)) continue;
+                    process.CloseMainWindow();
+                    break;
+                }
+            }
+            catch (Exception ex) { Log("请求正常退出未完成 " + ex.GetType().Name); }
+            finally { foreach (var process in clients) process.Dispose(); }
+            if (ClientRunning()) Say("如 B 站仍在托盘，请点 B 站「退出」。完全退出后会自动重开。");
+        }
+        finally { settingsBusy = false; }
+    }
+
+    internal static bool MissingConnection(bool enabled, bool running, bool online, Func<bool> available) =>
+        enabled && running && !online && !available();
+
+    bool WatchClient(bool running)
+    {
+        var now = DateTime.UtcNow;
+        if (guide.IntegrationEnabled && autoRepair && (now >= nextRepair || (!running && followClient && absentChecks == 0)))
+        {
+            nextRepair = now.AddSeconds(30);
+            RepairLinks(false);
+        }
+        bool missing = MissingConnection(guide.IntegrationEnabled, running, guide.Online, PageLink.Available);
+        if (reconnectUntil != default(DateTime))
+        {
+            bool expired = now >= reconnectUntil;
+            if (!expired && missing) return false;
+            reconnectUntil = default(DateTime);
+            reconnectItem.Text = "重开 B 站并连接书签";
+            if (!expired && !running && guide.IntegrationEnabled)
+            {
+                reconnectItem.Visible = false;
+                StartClient();
+                return true;
+            }
+            if (expired) Say("等待 B 站退出超时，已取消重开。");
+        }
+        missingChecks = missing ? Math.Min(missingChecks + 1, 4) : 0;
+        reconnectItem.Visible = missingChecks >= 2;
+        if (missingChecks == 3)
+            Say("B 站未联动，书签和小窗不可用。右键遥控器托盘，选择「重开 B 站并连接书签」。");
+        return false;
     }
 
     void RemoveStartup()

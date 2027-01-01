@@ -787,7 +787,7 @@ async function homeWindow(page) {
     const header = document.querySelector('.app_player--header');
     header.className = 'app_header';
     header.style.cssText = 'height:75px;display:flex;align-items:center;background:#171819';
-    header.innerHTML = '<div class="app_header--right" style="position:absolute;right:16px;display:flex;align-items:center">' +
+    header.innerHTML = '<div class="app_header--dragbar" style="width:120px;height:45px;-webkit-app-region:drag"></div><div class="app_header--right" style="position:absolute;right:16px;display:flex;align-items:center">' +
       '<div class="header_search--input" style="height:36px;width:min(36vw,300px);background:#292a2c;border-radius:6px"></div>' +
       '<div class="app_header--right-btns" style="width:132px;text-align:center">—　 □　 ×</div></div>';
   });
@@ -815,6 +815,10 @@ async function homeWindow(page) {
   assert(await loc('.summary').first().isVisible());
   assert(await loc('#save').isHidden());
   await shot('home-menu');
+  await page.locator('.app_header--dragbar').click();
+  assert(await loc('section').isHidden());
+  assert.equal(await page.locator('.app_header--dragbar').evaluate(n => n.style.getPropertyValue('-webkit-app-region')), 'drag');
+  await click('#live');
   await click('#settings');
   assert(await loc('#preferences').isVisible());
   assert(await loc('#download').isVisible());
@@ -877,6 +881,8 @@ async function homeWindow(page) {
   state.elevated = state.elevatedHost = false;
   await publish(null);
   assert(await loc('#grant').isEnabled());
+  await loc('#grant').evaluate(button => button.click());
+  assert.ok(!(await poll()).action, 'a synthetic click cannot request Windows authorization');
   console.log('PASS ordinary, hotkey-only admin and elevated connection states');
   await click('#manageSupport');
   await click('#sAdd');
@@ -945,6 +951,8 @@ async function supportui(page) {
   assert(part.routes?.length);
   assert(await ev('window.__yyGuideRemote2.seek(window.fake.videoData.View.bvid,String(window.fake.cid),8)'));
   await click('#live');
+  await loc('#accessNotice').evaluate(button => button.click());
+  assert.ok(!(await poll()).action);
   await click('#accessNotice');
   assert.equal((await poll()).action.id,'admin');
   await click('#settings');
@@ -1002,6 +1010,195 @@ async function supportui(page) {
   console.log('PASS Woju seek, dynamic authors, current UP, space URL, all game settings, permissions and narrow navigation');
 }
 
+async function miniReasons(page) {
+  const { ev, loc, click, shot, poll } = await mock(page);
+  const roster = JSON.parse(fromFile('roster.json'));
+  await page.evaluate(() => {
+    document.querySelector('.app_player--header-right').insertAdjacentHTML('beforeend',
+      '<span class="app_player--header-icon" style="display:inline-flex" title="小窗模式（S）"><svg class="icon-mini" width="32" height="32"></svg></span>');
+    window.opened = 0;
+    document.querySelector('.app_player--header-icon').onclick = () => window.opened++;
+    window.fake.videoData.View.owner = {mid: 7654321, name: '示例作者'};
+  });
+  assert.equal(await ev(script), 'ready');
+  const update = second => page.evaluate(({second,roster}) =>
+    window.__yyGuideRemote2.update(null,second,'',null,'',{enabled:true,corner:1,size:1},
+      {version:'3.3.2',installed:true,canRepair:true,simulateSingle:!second},roster), {second,roster});
+  await update(false);
+  const disabled = await poll();
+  assert(disabled.blockedCreator && !disabled.now && !disabled.viewport);
+  const native = page.locator('.app_player--header-icon');
+  assert(await native.isHidden());
+  await click('#mini');
+  assert.match(await loc('#miniInfo span').textContent(),/小窗未显示.*示例作者/);
+  await shot('mini-reason');
+  await page.setViewportSize({width: 420, height: 394});
+  await poll();
+  await shot('mini-reason-small');
+  await page.setViewportSize({width:1280,height:672});
+  await poll();
+  const drag = () => ev("document.querySelector('.app_player--header').style.getPropertyValue('-webkit-app-region')");
+  assert.equal(await drag(), 'no-drag');
+  await page.mouse.click(288,18);
+  assert(await loc('section').isHidden());
+  assert.equal(await drag(), '');
+  await click('#live');
+  await click('#miniCreator');
+  assert.equal(await loc('#sKey').inputValue(),'7654321');
+  assert.equal(await loc('#sLabel').inputValue(),'示例作者');
+  assert.equal((await poll()).action,undefined);
+  await click('#sSubmit');
+  assert.deepEqual((await poll()).action,{op:'support',id:'addCreator',key:'7654321',label:'示例作者'});
+  roster.creators.push({uid:'7654321',name:'示例作者',enabled:false,custom:true});
+  await update(false);
+  await click('#close'); await click('#live'); await click('#miniCreator');
+  assert.equal(await loc('#sQuery').inputValue(), '7654321');
+  assert(await loc('[data-key="7654321"] [role=switch]').isVisible());
+  roster.creators.at(-1).enabled = true;
+  await update(false);
+  assert(!(await poll()).blockedCreator);
+  await click('#close'); await click('#live');
+  await click('#nativeMini');
+  assert.equal(await ev('window.opened'),1);
+  assert(await loc('section').isHidden());
+  await update(true);
+  assert(await native.isVisible());
+  await update(false);
+  await click('#live');
+  await click('#settings');
+  await click('#repair');
+  assert.equal((await poll()).action.id,'repair');
+  await click('#resident');
+  assert.equal((await poll()).action.id,'resident');
+  await ev('window.__yyGuideRemote2.remove()');
+  assert.equal(await drag(),'');
+  assert.equal(await native.evaluate(n=>n.style.display),'inline-flex');
+  console.log('PASS mini blocker, author setup, native mini handoff, titlebar dismiss, repair, resident and cleanup');
+}
+
+async function independentMini(page) {
+  const { ev, loc, click, poll } = await mock(page);
+  await ev('document.title="演示攻略";window.v=document.querySelector("video");v.style.cssText="width:900px;height:510px;object-fit:contain";Object.defineProperties(v,{videoWidth:{value:1920},videoHeight:{value:1080}})');
+  const roster = JSON.parse(fromFile('roster.json'));
+  const settings = {enabled:true,size:1,corner:1};
+  const prefs = {version:'3.3.4',separateMini:true,simulateSingle:true,permissions:{running:[{id:'genshin'}]}};
+  const sync = async (second=false) => {
+    await page.evaluate(({settings,prefs,roster,second}) =>
+      window.__yyGuideRemote2.update(null,second,'',null,'',settings,prefs,roster), {settings,prefs,roster,second});
+    return poll();
+  };
+  const capture = async name => {
+    await page.mouse.move(2,2);
+    await page.waitForTimeout(170);
+    const b = await loc('#miniMenu').boundingBox(), size = page.viewportSize();
+    assert(b.width < 300 && b.x>=0 && b.y>=0 && b.x+b.width<=size.width && b.y+b.height<=size.height);
+    await loc('#miniMenu').screenshot({path:path.join(output,name+'.png')});
+  };
+  await page.evaluate(() => {
+    const btn = document.createElement('span');
+    btn.title = '小窗模式（S）';
+    btn.className = 'app_player--header-icon';
+    btn.innerHTML = '<svg class="icon-mini" width="32" height="32"></svg>';
+    window.countMini = 0;
+    btn.onclick = () => window.countMini++;
+    document.querySelector('.app_player--header-right').append(btn);
+    window.fake.videoData.View.owner = {mid:7654321,name:'示例作者'};
+  });
+  assert.equal(await ev(script),'ready');
+  assert((await sync()).blockedCreator);
+  assert.equal(await loc('#mini').getAttribute('data-status'),'wait');
+  await click('#mini');
+  assert(await loc('#guides').isHidden() && await loc('#miniMenu').isVisible());
+  assert(await loc('#popNative').isVisible());
+  assert.match(await loc('#popWhy').textContent(),/示例作者/);
+  assert.equal((await poll()).action,undefined);
+  await capture('mini-independent');
+  await click('#popEnable');
+  assert.deepEqual((await poll()).action,{op:'support',id:'addCreator',key:'7654321',label:'示例作者'});
+  roster.creators.push({uid:'7654321',name:'示例作者',enabled:true,custom:true});
+  const ready = await sync();
+  assert(ready.showing && !ready.viewport && !ready.blockedCreator);
+  assert(await loc('#popEnable').isHidden());
+  assert.equal(await loc('#mini').getAttribute('data-status'),'ready');
+  await capture('mini-ready');
+  await ev('window.v.style.display="none"');
+  await poll();
+  assert.equal(await loc('#mini').getAttribute('data-status'),'wait');
+  assert.match(await loc('#popWhy').textContent(),/完整画面/);
+  await ev('window.v.style.display="block"');
+  prefs.permissions.running=[];
+  await sync();
+  assert.match(await loc('#popWhy').textContent(),/未检测到/);
+  prefs.permissions.running=[{id:'genshin'}];
+  await sync();
+  assert.match(await loc('#popWhy').textContent(),/悬停可打开 B 站/);
+  await click('#popCorner [aria-label="左下角"]');
+  assert.deepEqual((await poll()).action,{op:'overlay',id:'corner3',key:'simulation'});
+  await click('#popSize button:last-child');
+  assert.equal((await poll()).action.id,'size2');
+  settings.size=2;settings.corner=3;
+  await sync();
+  assert.equal(await loc('#popSize [aria-pressed=true]').textContent(),'大');
+  assert.equal(await loc('#popCorner [aria-pressed=true]').getAttribute('aria-label'),'左下角');
+  await click('#popToggle');
+  assert.equal((await poll()).action.id,'off');
+  settings.enabled=false;
+  await sync();
+  assert.equal(await loc('#mini').getAttribute('data-status'),'off');
+  assert.equal(await loc('#popToggle').getAttribute('aria-checked'),'false');
+  await click('#popToggle');
+  assert.equal((await poll()).action.id,'on');
+  settings.enabled=true;
+  await sync();
+  await page.keyboard.press('Escape');
+  assert(await loc('#miniMenu').isHidden());
+  assert((await poll()).viewport);
+  await click('#mini');
+  await page.mouse.click(289,16);
+  assert(await loc('#miniMenu').isHidden());
+  await click('#mini');
+  await click('#live');
+  assert(await loc('#miniMenu').isHidden() && await loc('#guides').isVisible());
+  assert(await loc('#miniTools').isHidden() && await loc('#miniInfo').isHidden());
+  await click('#mini');
+  assert(await loc('#guides').isHidden() && await loc('#miniMenu').isVisible());
+  await click('#popManage');
+  assert(await loc('#roster').isVisible() && await loc('#miniMenu').isHidden());
+  await click('#close');
+  await click('#mini');
+  await click('#popNative');
+  assert.equal(await ev('window.countMini'),1);
+  assert(await loc('#miniMenu').isHidden());
+  await poll();
+  await click('#live');
+  await click('#settings');
+  await click('#separateMini');
+  assert.equal((await poll()).action.id,'miniLegacy');
+  prefs.separateMini=false;
+  await sync();
+  await click('#close');await click('#mini');
+  assert(await loc('#guides').isVisible() && await loc('#miniTools').isVisible());
+  await click('#settings');await click('#separateMini');
+  assert.equal((await poll()).action.id,'miniSeparate');
+  prefs.separateMini=true;
+  await sync();
+  await click('#close');
+  await page.setViewportSize({width:360,height:350});
+  await ev('window.v.style.width="315px";window.v.style.height="176px";document.documentElement.classList.remove("bili_dark")');
+  await poll();
+  assert(await loc('#mini').isHidden());
+  await click('#live');await click('#tinyMini');
+  assert(await loc('#guides').isHidden());
+  await capture('mini-tight');
+  await click('#popStop');
+  assert.equal((await poll()).action.id,'simulateSingleOff');
+  prefs.simulateSingle=false;
+  await sync(true);
+  assert(await loc('#miniMenu').isHidden() && await loc('#mini').isHidden());
+  assert(await page.locator('.app_player--header-icon').isVisible());
+  console.log('PASS independent mini menu, toggle, positioning, enabled author, native mode, close, compact fallback and live rollback');
+}
+
 async function main() {
   const browserNames = process.env.TEST_BROWSER ? [process.env.TEST_BROWSER] : ['chrome', 'msedge'];
   let browser;
@@ -1018,6 +1215,8 @@ async function main() {
     }
   }
   try {
+    await run(browser, independentMini);
+    await run(browser, miniReasons);
     await run(browser, supportui);
     await run(browser, homeWindow);
     await run(browser, singleScreen);

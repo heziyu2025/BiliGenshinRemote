@@ -70,7 +70,7 @@ partial class Remote : Form
         CheckOnClick = true,
         Checked = true
     };
-    readonly ToolStripMenuItem startup = new ToolStripMenuItem("登录 Windows 时启动");
+    readonly ToolStripMenuItem startup = new ToolStripMenuItem("登录 Windows 时启动并常驻检测 B 站");
     readonly Label status = new Label(), player = new Label(), hint = new Label();
     readonly Color ink = Color.FromArgb(25, 41, 72), sub = Color.FromArgb(86, 102, 128);
     readonly SemaphoreSlim transport = new SemaphoreSlim(1);
@@ -229,7 +229,7 @@ partial class Remote : Form
                     if (keep != null)
                         int.TryParse(keep.Substring("--keep-volume=".Length), out keepPid);
                     app.StartVolume(keepPid);
-                    app.followClient = launch || normal;
+                    app.followClient = (launch || normal) && !app.startup.Checked;
                     if (launch)
                         app.StartClient();
                     else if (!background)
@@ -477,9 +477,11 @@ partial class Remote : Form
                 }
                 PeriodicCheck();
                 if (ticks % 6 == 0) ScanGamePermissions();
-                if (followClient && !settingsBusy && !installing && !requesting && ticks % 8 == 0)
+                if (!settingsBusy && !installing && !requesting && ticks % 8 == 0)
                 {
-                    absentChecks = ClientRunning() ? 0 : absentChecks + 1;
+                    bool running = ClientRunning();
+                    if (WatchClient(running)) running = true;
+                    absentChecks = !followClient || running ? 0 : absentChecks + 1;
                     if (absentChecks >= 3)
                     {
                         Quit();
@@ -641,8 +643,7 @@ partial class Remote : Form
         bool running = ClientRunning();
         // Re-running the official binary activates the existing Electron instance.
         LaunchClient(NeedsPort(guide.IntegrationEnabled, running));
-        if (running && guide.IntegrationEnabled && !PageLink.Available())
-            Say("若书签未出现，请从 B 站托盘完全退出，再用联动快捷方式打开。");
+        if (!running) missingChecks = 0;
     }
 
     void OpenBookmarks()
@@ -660,13 +661,8 @@ partial class Remote : Form
     {
         if (guide == null) return;
         bool available = PageLink.Available();
-        if (!available && ClientRunning())
-        {
-            Say("请从 B 站托盘完全退出，再用联动快捷方式打开，或点击遥控器托盘图标。");
-            return;
-        }
-        if (!guide.IntegrationEnabled && !ConfirmIntegration(!available))
-            return;
+        if (!guide.IntegrationEnabled && !ConfirmIntegration(!available)) return;
+        if (!available && ClientRunning()) { RequestReconnect(); return; }
         if (!available) StartClient();
     }
 
@@ -716,6 +712,9 @@ partial class Remote : Form
         }
 
         startup.Checked = StartsWithWindows();
+        if (startup.Checked) followClient = false;
+        else if (ClientRunning()) followClient = true;
+        RefreshPlugin();
     }
 
     void RefreshGuideIfReady()

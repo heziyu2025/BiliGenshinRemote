@@ -12,6 +12,7 @@ static class OverlayTests
 
     public static void Run()
     {
+        Hover();
         Simulation();
         Playback();
         string file = Path.GetFullPath("qa/overlay.json");
@@ -58,6 +59,11 @@ static class OverlayTests
                     Assert(Math.Abs(r.Width - (r.Height - 30) * (double)movie.Width / movie.Height) < 2, "preserve aspect");
                     Assert((r.Left + r.Right > area.Left + area.Right) == (i == 1 || i == 2), "horizontal anchor");
                     Assert((r.Top + r.Bottom > area.Top + area.Bottom) == (i >= 2), "vertical anchor");
+                    var video = new Rectangle(r.X, r.Y, r.Width, r.Height - 30);
+                    var button = OpenPlayerButton.Place(video, 30);
+                    Assert(video.Contains(button) && button.Width > 0 && button.Height > 0, "open button stays inside video");
+                    Assert(button.Right + button.Left >= video.Left + video.Right &&
+                        button.Top + button.Bottom <= video.Top + video.Bottom, "top right even on negative coordinates");
                     previous = r.Width;
                 }
             }
@@ -70,6 +76,25 @@ static class OverlayTests
             }
         }
         Console.WriteLine("PASS single display, 4 corners, 3 sizes, DPI and crop, small laptops, stale sources and persistent settings");
+    }
+
+    static void Hover()
+    {
+        // Inspect the actual form styles without showing any windows on the test desktop.
+        var styles = typeof(System.Windows.Forms.Control).GetProperty("CreateParams",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        using (var view = new GuideOverlay())
+        using (var button = new OpenPlayerButton())
+        {
+            var overlayStyle = ((System.Windows.Forms.CreateParams)styles.GetValue(view)).ExStyle;
+            var buttonStyle = ((System.Windows.Forms.CreateParams)styles.GetValue(button)).ExStyle;
+            const int noFocusTop = 0x08000008, transparent = 0x20;
+            Assert((overlayStyle & (noFocusTop | transparent)) == (noFocusTop | transparent), "video passes pointer input");
+            Assert((buttonStyle & (noFocusTop | transparent)) == noFocusTop, "only button takes clicks without activation");
+            view.UpdateHover(view.Location);
+            Assert(view.Opacity > .99 && view.OwnedForms.Length == 0, "hidden view ignores hover");
+        }
+        Console.WriteLine("PASS hover target, click-through video, non-activating player button");
     }
 
     static void Simulation()
@@ -142,8 +167,12 @@ static class OverlayTests
         guide.Overlay.Apply("on", true);
         entry.owner = "1";
         entry.visible = true;
+        state.blockedCreator = true;
         guide.ReadPlayback(state, 87);
+        Assert(guide.BlockedCreator, "reason available without recording a blocked video");
         Assert(guide.Preview == null && guide.OpenGuide == null && guide.Current == null, "reject other authors");
+        guide.ReadPlayback(new GuideState(), 88);
+        Assert(!guide.BlockedCreator, "clear author hint on playback change");
         Console.WriteLine("PASS single-screen playback, paused progress behind game, exact part, author and visibility");
     }
 }
