@@ -109,6 +109,8 @@
     '<div class="prefRow" id="keyRow"><div id="keySummary"></div><button class="prefAction" id="editKeys">按键设置</button></div>' +
     '<div class="prefRow"><div><b id="privilege"></b><small id="privilegeNote"></small></div>' +
     '<button id="grant" class="prefAction">申请权限</button></div></div>' +
+    '<div class="prefBlock"><div class="prefRow"><div><b>调试模式 · 模拟单屏</b><small id="simulationHint"></small></div>' +
+    '<button type="button" role="switch" aria-label="调试模式 · 模拟单屏" aria-describedby="simulationHint" id="simulateSingle"></button></div></div>' +
     '<div class="prefBlock"><div class="prefRow"><div><b id="installState"></b><small id="installNote"></small></div>' +
     '<button id="setup" class="prefAction"></button></div></div>' +
     '<p>连接仅限本机。其他本机程序可能访问已登录页面。完全退出 B 站可关闭端口。</p></div><div id="roster" hidden></div></div>' +
@@ -120,7 +122,8 @@
     '<div id="miniTools" role="group" aria-label="单屏游戏小窗" hidden>' +
     '<button id="miniToggle" type="button">' + icon('overlay') + '<span>游戏小窗</span></button>' +
     '<select id="miniCorner" aria-label="小窗位置" title="小窗位置"><option>左上角</option><option>右上角</option><option>右下角</option><option>左下角</option></select>' +
-    '<select id="miniSize" aria-label="小窗大小" title="小窗大小"><option>小</option><option>标准</option><option>大</option></select></div>' +
+    '<select id="miniSize" aria-label="小窗大小" title="小窗大小"><option>小</option><option>标准</option><option>大</option></select>' +
+    '<button type="button" id="stopSimulation" hidden title="退出模拟，恢复自动识别屏幕">退出模拟</button></div>' +
     '<div id="soundLine" role="status" aria-live="polite" hidden></div>' +
     '<div id="now" hidden><div class="line"><span class="here">当前</span><span id="current" class="trim"></span><span id="activeDone" hidden>已完成</span><span id="time"></span></div><div id="partLine" class="line"><span id="number" class="tag"></span><span id="part" class="trim"></span></div><div class="track"><i class="fill"></i></div></div>' +
     '<div id="tools"><div class="search">' +
@@ -175,6 +178,12 @@
     host.classList.toggle('hasUpdate', !!state.latest);
     el('#automatic').setAttribute('aria-checked', String(!!state.automatic));
     el('#useKeys').setAttribute('aria-checked', String(!!state.hotkeys));
+    const testing = !!state.simulateSingle;
+    host.classList.toggle('simulating', testing);
+    el('#simulateSingle').setAttribute('aria-checked', String(testing));
+    el('#simulationHint').textContent = testing
+      ? '模拟中 · 请勿最小化播放窗口。切回游戏即可测试，退出模拟后还原小窗设置。'
+      : '多屏下临时测试游戏小窗，保留 Windows 显示设置。';
     el('#keyMode').textContent = state.keyMode || '标准键盘';
     const names = bindingNames();
     const actions = ['暂停 / 继续', '回退', '快进'];
@@ -217,6 +226,8 @@
     checkUpdate: 'check', automatic: 'auto', useKeys: 'keys', editKeys: 'editKeys', download: 'release', quark: 'quark', grant: 'admin',
     autoInstall: 'autoInstall', updateNow: 'updateNow',
   })) el('#' + id).onclick = () => queue('setting', action);
+  el('#simulateSingle').onclick = () => queue('setting', prefs?.simulateSingle ? 'simulateSingleOff' : 'simulateSingleOn');
+  el('#stopSimulation').onclick = () => queue('setting', 'simulateSingleOff');
   el('#setup').onclick = () => queue('setting', prefs?.installed ? 'uninstall' : 'install');
   live.setAttribute('aria-controls', 'guides');
   live.setAttribute('aria-expanded', 'false');
@@ -247,8 +258,10 @@
     el('#main').hidden = el('#second').hidden = !!miniSettings;
     el('#compact').hidden = !!miniSettings;
     el('#mini').hidden = el('#miniTools').hidden = !miniSettings;
+    el('#stopSimulation').hidden = !miniSettings || !prefs?.simulateSingle;
     if (!miniSettings) return;
-    const title = miniSettings.enabled ? '游戏小窗已开 · 请勿最小化 B 站' : '在游戏中悬浮显示攻略';
+    const title = (prefs?.simulateSingle ? '模拟单屏 · ' : '') +
+      (miniSettings.enabled ? '游戏小窗已开 · 请勿最小化 B 站' : '在游戏中悬浮显示攻略');
     for (const node of [el('#mini'), el('#miniToggle')])
       node.setAttribute('aria-pressed', String(miniSettings.enabled));
     setTip(el('#mini'), title);
@@ -1302,11 +1315,12 @@
     queue('second');
     dismiss();
   };
+  const changeMini = id => queue('overlay', id, prefs?.simulateSingle ? { key: 'simulation' } : {});
   el('#mini').onclick = el('#miniToggle').onclick = () => {
-    if (miniSettings) queue('overlay', miniSettings.enabled ? 'off' : 'on');
+    if (miniSettings) changeMini(miniSettings.enabled ? 'off' : 'on');
   };
-  el('#miniCorner').onchange = (e) => queue('overlay', 'corner' + e.target.selectedIndex);
-  el('#miniSize').onchange = (e) => queue('overlay', 'size' + e.target.selectedIndex);
+  el('#miniCorner').onchange = (e) => changeMini('corner' + e.target.selectedIndex);
+  el('#miniSize').onchange = (e) => changeMini('size' + e.target.selectedIndex);
   el('#save').onclick = () => queue('save');
   const outside = (e) => {
     if (!panel.hidden && !e.composedPath().includes(host)) dismiss();
@@ -1412,7 +1426,8 @@
   };
   const blur = () => {
     if (root.activeElement) root.activeElement.blur();
-    if (miniSettings?.enabled && !panel.hidden && !editing && preferences.hidden) dismiss();
+    const testingSettings = prefs?.simulateSingle && !manager.visible();
+    if (miniSettings?.enabled && !panel.hidden && !editing && (preferences.hidden || testingSettings)) dismiss();
   };
   window.addEventListener('blur', blur);
   document.addEventListener('pointermove', poke, true);

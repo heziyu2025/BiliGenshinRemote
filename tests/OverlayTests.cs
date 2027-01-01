@@ -12,6 +12,7 @@ static class OverlayTests
 
     public static void Run()
     {
+        Simulation();
         Playback();
         string file = Path.GetFullPath("qa/overlay.json");
         var config = new OverlaySettings(file);
@@ -71,10 +72,42 @@ static class OverlayTests
         Console.WriteLine("PASS single display, 4 corners, 3 sizes, DPI and crop, small laptops, stale sources and persistent settings");
     }
 
+    static void Simulation()
+    {
+        var path = Path.GetFullPath("qa/simulation.json");
+        var guide = new Guide(path);
+        var config = guide.Overlay;
+        Assert(!config.Simulating && config.UseSingleScreen(1) && !config.UseSingleScreen(2), "normal screen detection");
+        config.Apply("corner3");
+        config.Apply("off");
+        var original = config.Current;
+        config.Simulate(true);
+        Assert(config.Simulating && config.UseSingleScreen(1) && config.UseSingleScreen(2) && config.UseSingleScreen(3),
+            "debug mode supports all screen counts");
+        Assert(config.Current.enabled && config.Current.corner == 3, "temporary preview starts enabled");
+        guide.Request("overlay", "move");
+        Assert(guide.commands.TryDequeue(out var move) && move.key == "simulation", "tray and keyboard tag preview commands");
+        guide.ApplyOverlay(move);
+        guide.ApplyOverlay(new GuideCommand { op = "overlay", key = "simulation", id = "size2" });
+        guide.ApplyOverlay(new GuideCommand { op = "overlay", key = "simulation", id = "off" });
+        config.Simulate(true);
+        Assert(config.Current.corner == 0 && config.Current.size == 2 && !config.Current.enabled, "temporary changes and repeat on");
+        Assert(guide.ApplyOverlay(new GuideCommand { op = "overlay", id = "on" }) == "" && !config.Current.enabled,
+            "old normal command ignored during test");
+        var fresh = new OverlaySettings(path + ".overlay.json");
+        Assert(!fresh.Simulating && !fresh.Current.enabled && fresh.Current.size == 1 && fresh.Current.corner == 3,
+            "simulation and temporary layout never persisted");
+        config.Simulate(false);
+        Assert(config.Current == original && !config.UseSingleScreen(2) && config.UseSingleScreen(1), "restore physical screens");
+        Assert(config.Apply("move", true) == "" && config.Current == original, "ignore late test command");
+        Console.WriteLine("PASS simulated single display, temporary layout, delayed commands and restart");
+    }
+
     static void Playback()
     {
         var file = Path.GetFullPath("qa/single-watch.json");
         var guide = new Guide(file);
+        guide.Overlay.Simulate(true);
         var entry = new Entry
         {
             owner = "431073645", bv = "BVDemo000372", cid = "8208", p = 2, len = 250,
@@ -103,10 +136,10 @@ static class OverlayTests
         guide.ReadPlayback(state, 85);
         Assert(guide.Preview == null, "do not show end card");
         state.ended = false;
-        guide.Overlay.Apply("off");
+        guide.Overlay.Apply("off", true);
         guide.ReadPlayback(state, 86);
         Assert(guide.Preview == null && guide.Current == null, "user opt-out");
-        guide.Overlay.Apply("on");
+        guide.Overlay.Apply("on", true);
         entry.owner = "1";
         entry.visible = true;
         guide.ReadPlayback(state, 87);

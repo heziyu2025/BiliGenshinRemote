@@ -133,7 +133,7 @@ partial class Remote
     {
         if (Worker || updates == null || quitting) return;
         var state = new PluginSettings {
-            permissions = permissions?.Panel(),
+            permissions = permissions?.Panel(), simulateSingle = guide.Overlay.Simulating,
             version = updates.Current, update = updates.Busy ? updates.Status : installStatus ?? updates.Status,
             latest = readyVersion == null ? updates.NewVersion : null,
             autoInstall = updates.Settings.autoInstall, installing = installing, canUpdate = canUpdate, ready = readyVersion != null,
@@ -323,6 +323,8 @@ partial class Remote
             case "autoInstall": ChangeAutoInstall(); break;
             case "updateNow": InstallUpdate(true); break;
             case "check": CheckForUpdates(true); break;
+            case "simulateSingleOn": SetSingleSimulation(true); break;
+            case "simulateSingleOff": SetSingleSimulation(false); break;
             case "editKeys": EditHotkeys(); break;
             case "keys": enabledMenu.Checked = !enabledMenu.Checked; break;
             case "admin":

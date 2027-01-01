@@ -5,4 +5,4 @@ using System.Runtime.CompilerServices;
 [assembly: AssemblyTitle("原神攻略遥控器")]
 [assembly: AssemblyProduct("原神攻略遥控器")]
 [assembly: AssemblyDescription("在支持的游戏中用 自定义快捷键 控制哔哩哔哩客户端")]
-[assembly: AssemblyVersion("3.3.0.0")]
+[assembly: AssemblyVersion("3.3.1.0")]

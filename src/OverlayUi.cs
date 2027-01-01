@@ -7,6 +7,10 @@ partial class Remote
     const int OverlayToggle = FirstId + 10, OverlayMove = FirstId + 11;
     readonly ContextMenuStrip overlayChoices = new ContextMenuStrip();
     readonly ToolStripMenuItem overlayMenu = new ToolStripMenuItem("单屏游戏小窗");
+    readonly ToolStripMenuItem simulateMenu = new ToolStripMenuItem("调试模式 · 模拟单屏")
+    {
+        ToolTipText = "仅本次运行，保留 Windows 多屏布局。关闭后恢复原来的小窗设置。"
+    };
     ToolStripItem mainScreenMenu, secondScreenMenu;
     IconButton screenOne, overlayButton;
     GuideOverlay overlay;
@@ -22,10 +26,21 @@ partial class Remote
         mainScreenMenu = menu.Items.Add("1 号屏 · 恢复窗口", null, (s, e) => Command("main"));
         secondScreenMenu = menu.Items.Add("2 号屏 · 界面最大化", null, (s, e) => Command("second"));
         menu.Items.Add(overlayMenu);
+        menu.Items.Add(simulateMenu);
+        simulateMenu.Click += (s, e) => SetSingleSimulation(!simulateMenu.Checked);
         overlayMenu.DropDownItems.Add("小窗");
         overlayMenu.DropDownOpening += (s, e) => FillOverlayChoices(overlayMenu.DropDownItems);
         menu.Opening += (s, e) => RefreshScreenTools();
         RefreshScreenTools();
+    }
+
+    void SetSingleSimulation(bool enabled)
+    {
+        if (guide == null || quitting || guide.Overlay.Simulating == enabled) return;
+        guide.Overlay.Simulate(enabled);
+        ResetOverlay();
+        RefreshScreenTools();
+        RefreshPlugin();
     }
 
     void FillOverlayChoices(ToolStripItemCollection items)
@@ -59,7 +74,8 @@ partial class Remote
 
     void RefreshScreenTools()
     {
-        bool single = Screen.AllScreens.Length == 1;
+        bool single = guide?.Overlay.SingleScreen == true;
+        simulateMenu.Checked = guide?.Overlay.Simulating == true;
         var settings = guide?.Overlay.Current;
         if (singleMode == single && displayedOptions == settings)
             return;
@@ -72,7 +88,7 @@ partial class Remote
             return;
         overlayButton.Checked = settings.enabled;
         overlayButton.Text = settings.enabled ? "小窗已开" : "小窗已关";
-        overlayMenu.Text = "单屏游戏小窗  ·  " + (settings.enabled ? OverlaySettings.Corners[settings.corner] : "已关闭");
+        overlayMenu.Text = (simulateMenu.Checked ? "模拟单屏  ·  " : "单屏游戏小窗  ·  ") + (settings.enabled ? OverlaySettings.Corners[settings.corner] : "已关闭");
         overlayButton.AccessibleName = overlayMenu.Text + "，点击设置位置和大小";
         tips.SetToolTip(overlayButton, overlayButton.AccessibleName);
         overlayButton.Invalidate();
@@ -98,7 +114,7 @@ partial class Remote
     void OverlayShortcut(int id)
     {
         if (Worker || quitting || !inGame || !enabledMenu.Checked || !Native.InGame() || guide == null ||
-            !guide.Overlay.Current.enabled || Screen.AllScreens.Length != 1)
+            !guide.Overlay.Current.enabled || !guide.Overlay.SingleScreen)
             return;
         if (id == OverlayToggle && toggleRegistered)
             hiddenInGame = !hiddenInGame;

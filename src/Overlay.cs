@@ -4,7 +4,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-// Only the guide thread writes settings. Each change publishes a complete snapshot.
+// Publish immutable snapshots. Only normal single-screen preferences are written to disk.
 sealed class OverlayOptions
 {
     public bool enabled { get; set; } = true;
@@ -17,16 +17,41 @@ sealed class OverlaySettings
 {
     public static readonly string[] Corners = { "左上角", "右上角", "右下角", "左下角" };
     public static readonly string[] Sizes = { "小", "标准", "大" };
-    public volatile OverlayOptions Current;
+    readonly object gate = new object();
     readonly LocalFile file;
+    volatile OverlayOptions saved, simulation;
+    public OverlayOptions Current => simulation ?? saved;
+    internal bool Simulating => simulation != null;
+    internal bool UseSingleScreen(int displays) => Simulating || displays == 1;
+    internal bool SingleScreen => UseSingleScreen(Screen.AllScreens.Length);
 
     public OverlaySettings(string path)
     {
         file = new LocalFile(path);
-        Current = file.Read<OverlayOptions>(x => x.Valid).FirstOrDefault() ?? new OverlayOptions();
+        saved = file.Read<OverlayOptions>(x => x.Valid).FirstOrDefault() ?? new OverlayOptions();
     }
 
-    public string Apply(string command)
+    internal void Simulate(bool enabled)
+    {
+        lock (gate)
+        {
+            if (enabled == Simulating) return;
+            // Start with a visible preview even if normal single-screen use was turned off.
+            simulation = enabled ? new OverlayOptions { corner = saved.corner, size = saved.size } : null;
+        }
+    }
+
+    public string Apply(string command, bool forSimulation = false)
+    {
+        lock (gate)
+        {
+            // A queued command from a previous mode must not change the user's saved layout.
+            if (forSimulation != Simulating) return "";
+            return Change(command);
+        }
+    }
+
+    string Change(string command)
     {
         var old = Current;
         var next = new OverlayOptions { enabled = old.enabled, corner = old.corner, size = old.size };
@@ -46,9 +71,13 @@ sealed class OverlaySettings
 
         if (old.enabled != next.enabled || old.corner != next.corner || old.size != next.size)
         {
-            try { file.Write(new[] { next }); }
-            catch { return "小窗设置保存失败，请检查配置目录"; }
-            Current = next;
+            if (Simulating) simulation = next;
+            else
+            {
+                try { file.Write(new[] { next }); }
+                catch { return "小窗设置保存失败，请检查配置目录"; }
+                saved = next;
+            }
         }
         if (!next.enabled)
             return "已关闭游戏小窗";

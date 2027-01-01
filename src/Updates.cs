@@ -24,6 +24,7 @@ internal sealed class UpdatePreferences
 
 internal sealed class PluginSettings
 {
+    public bool simulateSingle { get; set; }
     public string keyMode { get; set; }
     public string[] keyNames { get; set; }
     public object permissions { get; set; }

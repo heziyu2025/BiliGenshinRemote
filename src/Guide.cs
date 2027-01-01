@@ -5,7 +5,6 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
-using System.Windows.Forms;
 
 class GuideCommand
 {
@@ -222,7 +221,17 @@ class Guide
 
     public void Request(string op, string id = "")
     {
-        commands.Enqueue(new GuideCommand { op = op, id = id });
+        commands.Enqueue(new GuideCommand { op = op, id = id,
+            key = op == "overlay" && Overlay.Simulating ? "simulation" : null });
+    }
+
+    internal string ApplyOverlay(GuideCommand cmd) =>
+        Overlay.SingleScreen ? Overlay.Apply(cmd.id, cmd.key == "simulation") : "";
+
+    async Task<string> SwitchScreen(bool second, PageLink player)
+    {
+        if (Overlay.SingleScreen) return Overlay.Simulating ? "请先退出单屏模拟" : "当前仅有一个屏幕";
+        return await monitors.Switch(second, player);
     }
 
     async Task Offline(string message)
@@ -238,12 +247,12 @@ class Guide
             if (Metadata(skipped.op))
                 Edit(skipped);
             else if (skipped.op == "overlay")
-                Notice = Overlay.Apply(skipped.id);
+                Notice = ApplyOverlay(skipped);
             else if (skipped.op == "main" || skipped.op == "second")
             {
                 try
                 {
-                    Notice = await monitors.Switch(skipped.op == "second", null);
+                    Notice = await SwitchScreen(skipped.op == "second", null);
                 }
                 catch
                 {
@@ -304,7 +313,7 @@ class Guide
             if (Metadata(last.op))
                 Edit(last);
             else if (last.op == "overlay")
-                Overlay.Apply(last.id);
+                ApplyOverlay(last);
         }
 
         Library.Flush();
@@ -330,7 +339,7 @@ class Guide
         if (state == null || view.Link == null || Stopping || !allowIntegration)
             return;
         bool playback = view == watch;
-        bool multi = playback && Screen.AllScreens.Length > 1;
+        bool multi = playback && !Overlay.SingleScreen;
         bool open = state.showing && !view.Showing;
         view.Showing = state.showing;
         var sound = Sound;
@@ -421,7 +430,7 @@ class Guide
         var current = state.now;
         if (current != null && !current.Valid)
             current = null;
-        var preview = current != null && !state.ended && !state.showing && Overlay.Current.enabled
+        var preview = current != null && !state.ended && !state.showing && Overlay.SingleScreen && Overlay.Current.enabled
             ? state.viewport?.For(current, tick) : null;
         // Chromium may mark a covered, paused player hidden even while the user is
         // watching it in the overlay. Only credit the exact part shown by DWM.
@@ -510,8 +519,7 @@ class Guide
                         if (target != null) await target.Eval(K + (cmd.op == "manageSupport" ? "?.show(true)" : "?.show()"), true);
                         break;
                     case "overlay":
-                        if (Screen.AllScreens.Length == 1)
-                            feedback = Overlay.Apply(cmd.id);
+                        feedback = ApplyOverlay(cmd);
                         break;
                     case "sound":
                         var badge = Sound;
@@ -551,7 +559,7 @@ class Guide
                         break;
                     case "main":
                     case "second":
-                        feedback = await monitors.Switch(cmd.op == "second", watch.Link);
+                        feedback = await SwitchScreen(cmd.op == "second", watch.Link);
                         break;
                     default:
                         return;

@@ -740,6 +740,42 @@ async function singleScreen(page) {
   assert(await loc('#mini').isHidden() && await loc('#main').isVisible() && await loc('#second').isVisible());
   await click('#main');
   assert.equal((await poll()).action.op, 'main');
+  const simulate = on => page.evaluate(enabled => window.__yyGuideRemote2.update(null, !enabled, '', null, '',
+    enabled ? { enabled, corner: 1, size: 1 } : null, {version:'3.3.1', simulateSingle: enabled, hotkeys:true}), on);
+  await simulate(false);
+  await click('#live');
+  await click('#settings');
+  assert.equal(await loc('#simulateSingle').getAttribute('aria-checked'), 'false');
+  await click('#simulateSingle');
+  assert.deepEqual((await poll()).action, {op:'setting',id:'simulateSingleOn'});
+  await simulate(true);
+  assert.equal(await loc('#simulateSingle').getAttribute('aria-checked'), 'true');
+  assert.match(await loc('#simulationHint').innerText(), /模拟中/);
+  await ev("window.dispatchEvent(new Event('blur'))");
+  assert(await loc('#guides').isHidden());
+  assert.deepEqual((await poll()).viewport, area);
+  await click('#live');
+  assert(await loc('#stopSimulation').isVisible() && await loc('#second').isHidden());
+  assert.match(await loc('#mini').getAttribute('aria-label'), /模拟单屏/);
+  await loc('#miniCorner').selectOption({index: 3});
+  assert.deepEqual((await poll()).action, {op:'overlay', id:'corner3', key:'simulation'});
+  await loc('#miniSize').selectOption({index: 2});
+  assert.deepEqual((await poll()).action, {op:'overlay', id:'size2', key:'simulation'});
+  await click('#miniToggle');
+  assert.deepEqual((await poll()).action, {op:'overlay', id:'off', key:'simulation'});
+  await shot('simulatedScreen');
+  // A 360 px player leaves 37 px between native controls, enough for the 32 px bookmark.
+  await page.setViewportSize({width:360,height:420});
+  await poll();
+  await shot('simulatedNarrow');
+  assert(await loc('#miniTools').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await click('#stopSimulation');
+  assert.deepEqual((await poll()).action, {op:'setting',id:'simulateSingleOff'});
+  await simulate(false);
+  assert(await loc('#stopSimulation').isHidden() && await loc('#compact').isVisible());
+  await click('#live');
+  assert.equal((await poll()).viewport, null);
+  console.log('PASS simulated single-screen toggles, isolated layout commands, exit and restore');
   console.log('PASS single-screen toolbar, real video bounds, switching, disabled, ads, other authors and reconnecting a display');
 }
 
@@ -755,7 +791,7 @@ async function homeWindow(page) {
       '<div class="header_search--input" style="height:36px;width:min(36vw,300px);background:#292a2c;border-radius:6px"></div>' +
       '<div class="app_header--right-btns" style="width:132px;text-align:center">—　 □　 ×</div></div>';
   });
-  const state = { version: '3.3.0', keyMode: '自定义', keyNames: ['F8','Ctrl+J','Ctrl+L','Alt+Q','Alt+E'], installed: true, automatic: true, hotkeys: true,
+  const state = { version: '3.3.1', keyMode: '自定义', keyNames: ['F8','Ctrl+J','Ctrl+L','Alt+Q','Alt+E'], installed: true, automatic: true, hotkeys: true,
     autoInstall: true, canUpdate: true, latest: null, update: '暂无新版' };
   const audio = { mode: 'open', pauseLevel: 40, pauseTips: true };
   const publish = async data => page.evaluate(({data, state, audio}) =>
@@ -788,6 +824,15 @@ async function homeWindow(page) {
   await page.setViewportSize({width:1280,height:1040});
   await poll();
   await shot('home-settings');
+  await click('#simulateSingle');
+  assert.deepEqual((await poll()).action, {op:'setting',id:'simulateSingleOn'});
+  state.simulateSingle = true;
+  await publish(null);
+  assert(await loc('#mini').isHidden() && await loc('#stopSimulation').isHidden());
+  await click('#simulateSingle');
+  assert.deepEqual((await poll()).action, {op:'setting',id:'simulateSingleOff'});
+  state.simulateSingle = false;
+  await publish(null);
   assert.equal(await loc('#keyMode').innerText(), '自定义');
   assert.deepEqual(await loc('#keySummary kbd').allTextContents(), ['F8','Ctrl+J','Ctrl+L']);
   await click('#editKeys');

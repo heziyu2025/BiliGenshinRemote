@@ -586,6 +586,31 @@ input::placeholder {
   cursor: pointer;
   height: 31px;
 }
+:host(.simulating) #mini::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffb43c;
+}
+#stopSimulation {
+  flex: none;
+  color: #623900;
+  background: #ffdda0;
+  font-weight: 600;
+  padding: 0 8px;
+  border-radius: 7px;
+}
+#stopSimulation:hover { background: #ffcb6c; }
+:host(.simulating) #miniTools select { padding: 0 3px; }
+:host(.simulating) #miniToggle { padding: 0 3px; gap: 3px; }
+@media (max-width: 395px) {
+  :host(.simulating) #miniToggle svg { display: none; }
+  #stopSimulation { padding: 0 5px; }
+}
 #miniTools option {
   background: var(--surface);
   color: var(--txt);
